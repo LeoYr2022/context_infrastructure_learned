@@ -1,0 +1,7 @@
+state.db
+state.db-journal
+state.db-wal
+runs/
+logs/
+__pycache__/
+.env

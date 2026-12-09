@@ -1,0 +1,29 @@
+{
+  "subreddits": [
+    "books",
+    "Jokes",
+    "Showerthoughts",
+    "LocalLLaMA"
+  ],
+  "window_hours_start": 72,
+  "window_hours_end": 6,
+  "limit_per_subreddit": 20,
+  "top_candidates_for_comments": 4,
+  "comments_per_post": 5,
+  "min_score": 1,
+  "subreddit_min_scores": {
+    "Jokes": 15,
+    "LocalLLaMA": 5,
+    "books": 1,
+    "Showerthoughts": 1
+  },
+  "max_weighted_chars": 280,
+  "min_body_weighted_chars": 20,
+  "include_url_in_tweet": false,
+  "monthly_publish_limit": 9,
+  "max_draft_age_hours": 48,
+  "language": "zh",
+  "schedule_interval_days": 3,
+  "schedule_time_local": "08:30",
+  "timezone": "America/Los_Angeles"
+}

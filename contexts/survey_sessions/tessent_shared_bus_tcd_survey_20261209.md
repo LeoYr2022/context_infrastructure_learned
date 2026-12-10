@@ -1,446 +1,634 @@
-# Tessent MemoryBIST Shared Bus 架构与 TCD 机制调研
+# Tessent MemoryBIST Shared Bus TCD 编写指南与机制详解
 
-> **文档定位与适用边界**：本文系统梳理 Siemens EDA Tessent MemoryBIST Shared Bus 的三层 TCD 架构、Shared Bus Learning 命令工作流、`DftSpecification` 控制器联动机制以及已核验的真实物理 `.memlib` 结构。涉及的 Tessent Shell 命令语法、默认扩展名、`DftSpecification/MemoryBist/Controller/MemoryCluster` 属性及三层 TCD 职责归属，均已对照官方 *Tessent™ Shell Reference Manual, v2023.4* 完成一手核验。由于尚未获取商业受限手册 *Tessent MemoryBIST User's Manual for use With Tessent Shell* 与应用笔记 MG576062 原文，也未取得真实项目中的 Cluster/Logical TCD 工程样本，**文中第三节的 Cluster 与 Logical TCD 代码段仅为概念伪代码，禁止直接拷贝作为工程模板使用**。
+> **文档定位与证据分级**：本文基于两本 Siemens EDA 官方手册的一手原文编写：***Tessent™ MemoryBIST User's Manual For Use With Tessent Shell, v2023.1***（894 页，Chapter 6、Appendix A、Appendix B）与 ***Tessent™ Shell Reference Manual, v2023.4***（5,414 页），并结合开源 TSMC 28nm `.memlib` 与香山南湖 DFT 实战案例做工程对照。所有 TCD 顶层与内部语法、合法属性枚举、`PinMappings` 规则、Shared Bus Learning / Validation 命令以及 `DftSpecification` / `PatternsSpecification` 配置均已对照官方手册逐字核验。
 >
-> **全文证据分级约定**：本文所有代码段与判断均按五级标签标明来源边界：**官方原文**（手册直接给出的定义或语法）、**官方语法改编**（基于官方命令语法与外围加载流程组合的工程示例）、**工程推导**（依据公开硬件实现推断）、**概念伪代码**（尚未确认合法语法的结构示意）、**实机验证**（已在对应版本工具实跑通过；本文当前所有脚本均尚未经过实机验证）。
+> **全文五级证据标签**：**官方原文**（手册直接给出的定义、语法或示例）、**官方语法改编**（基于官方合法语法组合的完整工程示例）、**工程推导**（依据公开硬件设计推断）、**概念伪代码**（本文已全部替换为官方语法，不再依赖未核验伪代码）、**实机验证**（已在商业 Tessent 软件实跑通过；本机无 License，当前示例尚未经过实机运行验证）。
 
 ---
 
 ## 首屏核心结论
 
-Tessent MemoryBIST Shared Bus 下的 TCD（Tessent Core Description）并非单个从零手写的配置文件，而是一套由**三层 TCD 职责解耦、RTL 自动学习回填（Shared Bus Learning）与分阶段库校验**共同构成的描述体系。
+Tessent MemoryBIST Shared Bus 下的 TCD（Tessent Core Description）由**三层 TCD 文件**协同构成。官方手册（*Tessent MemoryBIST User's Manual v2023.1*，pp. 320–326, 516–533；*Tessent Shell Reference Manual v2023.4*，pp. 2579, 2861–2866）明确了三层文件的精确职责与归属，其中最关键的两条规则常在二手资料里弄反：
 
-根据 *Tessent™ Shell Reference Manual, v2023.4*（pp. 2579, 2861–2866, 4584–4586, 5073），三层 TCD 的官方职责与归属关系如下：
+1. **`MemoryGroupAddressDecoding` 有两种官方用法（v2023.1 p. 525）**：在 **Memory Cluster TCD** 中选通后端逻辑存储器（`GroupAddress` 或 `Address[x:y]`）；在 **Logical Memory TCD** 中选通垂直拼接或伪垂直堆叠的物理存储器（`Address[x:y]`，仅垂直/伪垂直堆叠时需要）。
+2. **`PinMappings` 只写数据、地址、组写使能与多端口绑定，不写 Clock / WE / RE（v2023.1 pp. 326, 528–529）**：时钟与读写使能默认广播并按相同 `Port/Function` 自动隐式映射；且数据端口的合法 `Function` 是 **`Data`**（配合 `Direction: Input | Output | InOut`），不存在 `DataInput`/`DataOutput` 端口功能名。
 
 ```text
-Memory Cluster TCD  （/Core/MemoryCluster，格式 tcd_memory_cluster）
-    └── LogicalMemoryToInterfaceMapping  （逻辑存储器接口映射、选通码与 PipelineDepth）
+Memory Cluster TCD  （/Core/MemoryCluster，格式 tcd_memory_cluster / tcd_memory）
+    ├── Port(...)                          （集群全局信号：Clock / ScanTest / BistOn / InterfaceReset / None）
+    └── MemoryBistInterface(id)            （可重复，对应每条共享总线接口）
+            ├── Port(...)                  （接口引脚：Data / Address / MemoryGroupAddress / ConfigurationData / TestPortSelect 等）
+            ├── MemoryGroupAddressDecoding （Usage 1：GroupAddress 或 Address[x:y] 选通 Logical Memory）
+            └── LogicalMemoryToInterfaceMapping(lm_id)
+                    ├── MemoryTemplate / MemoryInstanceName / ConfigurationData / PipelineDepth
+                    └── PinMappings        （LogicalMemory* <-> Interface*；多端口时可重复）
                 │
                 ▼
 Logical Memory TCD  （/Core/Memory，格式 tcd_memory）
-    ├── [Learning 前] 逻辑存储 Stub（不含 P2L 信息）
-    ├── [Learning 后自动生成] MemoryGroupAddressDecoding  （物理存储器访问/选择码）
-    ├── [Learning 后自动生成] PhysicalToLogicalMapping    （引用物理 TCD 及物理到逻辑接口映射）
-    └── [可选] RedundancyAnalysis/SpareElement            （逻辑层共享修复描述）
+    ├── [Learning 前 Stub] Algorithm / OperationSet / Port(...) / AddressCounter
+    ├── [Learning 后自动生成] MemoryGroupAddressDecoding(Address[a:b])  （Usage 2：垂直/伪垂直堆叠选通 Physical Memory）
+    ├── [Learning 后自动生成] PhysicalToLogicalMapping(pm_id)           （可重复，引用物理库与 PinMappings）
+    └── [可选] RedundancyAnalysis/SpareElement
                 │
                 ▼
 Physical Memory TCD / .memlib  （/Core/Memory，格式 tcd_memory）
-    └── 单颗物理 SRAM 宏模型（AddressCounter、PhysicalAddressMap、PhysicalDataMap、Port、可选 RedundancyAnalysis）
+    └── Memory Compiler 生成的标准单宏模型（AddressCounter / PhysicalAddressMap / PhysicalDataMap / Port / 可选 RedundancyAnalysis）
 ```
 
-| TCD 层级 | 官方加载格式与默认后缀（v2023.4 p. 2579） | 文件来源与编写方式 | 内部核心职责 | 核验状态 |
-|---|---|---|---|---|
-| **第一层：Memory Cluster TCD** | `-format tcd_memory_cluster`<br>默认 `tcd_mem_cluster_lib` / `.gz` | IP 原厂交付物、脚本从映射表生成（如香山 `MbistIntfTcdGen.py`），或按共享总线协议维护 | 描述共享总线边界端口，通过 `LogicalMemoryToInterfaceMapping` 定义逻辑存储器连接、选通码与 `PipelineDepth` | **路径 `/Core/MemoryCluster`、加载格式与核心职责经 v2023.4 手册原文核验**；完整子块语法待 MemoryBIST 专用手册核实 |
-| **第二层：Logical Memory TCD** | `-format tcd_memory`<br>默认 `tcd_mem_lib` / `.gz`（兼容 `.memlib`） | **先给不含 P2L 的 Stub，再由工具自动回填**。运行 `set_memory_cluster_library_generation_options -generate_physical_to_logical_info` 后默认输出至 `./memory_tcd_outdir/` | Learning 前提供逻辑视图；Learning 后自动写入 **`MemoryGroupAddressDecoding`** 与 **`PhysicalToLogicalMapping`** 两个 wrapper | **Learning 生成的两个 wrapper 名称、归属与输出目录经 v2023.4 手册 p. 2861 原文核验**；块内子字段写法待专用手册核实 |
-| **第三层：Physical Memory TCD** | `-format tcd_memory`<br>默认 `tcd_mem_lib` / `.gz`（兼容 `.memlib`） | Foundry / Memory Compiler 直接生成，通常不手写 | 单颗物理宏的引脚方向/极性/`SafeValue`、`AddressCounter` 行列地址拆分、物理地址/数据极性映射、`OperationSet` 及可选 `RedundancyAnalysis` | **TSMC 28nm `.memlib` 实车结构、加载方式与 `RedundancyAnalysis/SpareElement` 经原文核验**；`StrobeDataOut` 属检索摘要线索 |
+| TCD 层级 | 官方加载方式与后缀 | 文件来源与写法方式 | 核心职责（`官方原文`） |
+|---|---|---|---|
+| **1. Memory Cluster TCD** | `set_design_sources -format tcd_memory_cluster`（默认 `tcd_mem_cluster_lib`，v2023.4 p. 2579）或 `-format tcd_memory` / `read_core_descriptions`（v2023.1 pp. 339, 351） | 自研核常手工或脚本生成（如香山 `MbistIntfTcdGen.py`）；商业 IP 若提供 MBIF 可用安装目录自带的 **`memlibGenerate`** 自动转换（v2023.1 p. 320） | 描述共享总线引脚、组选译码（Usage 1）、逻辑存储器挂接、引脚映射与 `PipelineDepth` |
+| **2. Logical Memory TCD** | `set_design_sources -format tcd_memory`（默认 `tcd_mem_lib`，兼容 `.lvlib`/`.lib`/`.memlib`）或 `read_core_descriptions` | **先写不含 P2L 的 Stub，再运行 Shared Bus Learning 自动补全**；更新后的文件默认输出至 `./memory_tcd_outdir/` | 声明逻辑存储器的地址/数据视图与算法；P2L 后追加 `MemoryGroupAddressDecoding`（Usage 2）与 `PhysicalToLogicalMapping` |
+| **3. Physical Memory TCD** | `set_design_sources -format tcd_memory` 或 `read_core_descriptions` | Memory Compiler 自动生成，与非 Shared Bus 流程完全相同，无需修改（v2023.1 p. 335） | 描述单颗物理 SRAM 宏的端口、行列计数、物理地址/数据极性映射与修复资源 |
 
 ---
 
-## 一、Shared Bus Learning 与分阶段校验工作流（v2023.4 原文核验）
+## 一、三层 TCD 官方完整语法与闭环编写示例
 
-芯片集成方常根据面积或物理布局需求，用不同规格的物理 SRAM 拼接实现同一个逻辑存储器。ASP-DAC 2025 教程 *T3-1*（https://www.aspdac.com/aspdac2025/archive/pdf/T3-1.pdf ，Slide 34）概括了这一分离原则：*"RTL defines logical memories which can be implemented with different combinations of physical memories by core integrator"*。
+下面先给出 *Tessent™ MemoryBIST User's Manual, v2023.1*（Chapter 6 与 Appendix A）确认的完整官方语法规范，再用官方 Figure 6-7（pp. 325–327）同款的 **2×2 堆叠闭环案例**（Cluster `CLUSTER` 经接口 `I1` 挂接 `32x8` 逻辑存储器 `LM_0`，底层由 4 颗 `SYNC_1RW_16x4` 物理 SRAM 拼成：低地址 16 字由 `MSB_lower` + `LSB_lower` 水平拼接，高地址 16 字由 `MSB_upper` + `LSB_upper` 水平拼接，由 `A[4]` 做垂直选通）逐层展示可直接对照编写的合法语法。
 
-Siemens EDA 在 *Automate Memory Test Through A Shared Bus Interface*（https://semiengineering.com/automate-memory-test-through-a-shared-bus-interface/ ，Fig. 3）与 *Tessent™ Shell Reference Manual, v2023.4*（pp. 2861–2866）中给出了六步闭环流程：
+### 1. 第一层：Memory Cluster TCD（`官方原文` pp. 321, 516–526, 528–535）
+
+#### 1.1 合法 `Port/Function` 枚举
+
+- **`MemoryCluster/Port`（集群全局端口，pp. 517–518）**：
+  - `None`（默认，MBIST 期间不接管，用 `SafeValue : X | 1 | 0` 控制仿真静态值）
+  - `Clock`（存储器时钟）
+  - `ScanTest`（扫描测试旁路/禁三态控制）
+  - `BistOn`（连接控制器 `BIST_ON`，切换数据/地址/控制到测试模式，不含时钟）
+  - `InterfaceReset`（复位集群内所有共享总线接口）
+- **`MemoryBistInterface/Port`（单条接口端口，pp. 520–522）**：
+  - `MemoryGroupAddress`（选通逻辑存储器的组地址端口，位宽必须与 `Code(binaryValue)` 一致）
+  - `Address`（单端口或多端口配合 `LogicalPort` 时的共享地址；官方明确推荐优先用 `Address` + `LogicalPort`，而非 `WriteAddress`/`ReadAddress`）
+  - `WriteAddress` / `ReadAddress`（仅在不声明 `PinMappings/LogicalMemoryLogicalPort` 时用于 1R1W）
+  - `Data`（数据端口，通过 `Direction : Input | Output | InOut` 区分输入/输出/双向）
+  - `WriteEnable` / `ReadEnable` / `GroupWriteEnable` / `Clock` / `InterfaceReset` / `ConfigurationData` / `TestPortSelect` / `None`
+  - **注意**：`port_name` 不支持转义标识符（escaped identifier，p. 517, p. 520）。
+
+#### 1.2 完整语法骨架与闭环案例（`官方语法改编`，逐项对齐 v2023.1 Fig. 6-5 & pp. 516–534）
+
+```tcl
+// [官方语法改编] 顶层与全部子属性均逐字对齐 Tessent MemoryBIST User's Manual v2023.1
+// Figure 6-5 (p.321) 及 Appendix A (pp.516-532)；未在实机工具上运行验证。
+
+Core(CLUSTER) {
+  MemoryCluster {
+    // 1. 集群全局端口（对内部所有 MemoryBistInterface 生效）
+    Port(clk) {
+      Direction : Input;
+      Function  : Clock;
+    }
+    Port(mbist_req) {
+      Direction : Input;
+      Function  : BistOn;
+    }
+    Port(nrst) {
+      Direction : Input;
+      Function  : InterfaceReset;
+      SafeValue : 1;
+    }
+
+    // 2. 共享总线接口定义（同一 Cluster 下可重复声明多个 MemoryBistInterface）
+    MemoryBistInterface(I1) {
+      Port(I1_SEL[1:0]) {
+        Direction : Input;
+        Function  : MemoryGroupAddress;  // 2-bit 组选信号，对应下方 Code(2'bxx)
+      }
+      Port(I1_A[4:0]) {
+        Direction : Input;
+        Function  : Address;
+      }
+      Port(I1_DI[7:0]) {
+        Direction : Input;
+        Function  : Data;                // 官方 Function 为 Data，由 Direction 区分读写方向
+      }
+      Port(I1_DO[7:0]) {
+        Direction : Output;
+        Function  : Data;
+      }
+      Port(I1_WE) {
+        Direction : Input;
+        Polarity  : ActiveHigh;
+        Function  : WriteEnable;
+      }
+      Port(I1_RE) {
+        Direction : Input;
+        Polarity  : ActiveHigh;
+        Function  : ReadEnable;
+      }
+
+      // 3. Usage 1：组选地址译码（选通逻辑存储器）
+      // 也支持按高位地址选通：MemoryGroupAddressDecoding(Address[x:y])，
+      // 但 Address[x:y] 不可与下方 PinMappings 中映射给逻辑地址的位重叠（p.526）
+      MemoryGroupAddressDecoding(GroupAddress) {
+        Code(2'b00) : LM_0;
+      }
+
+      // 4. 逻辑存储器到共享总线接口的映射
+      LogicalMemoryToInterfaceMapping(LM_0) {
+        MemoryTemplate     : LM_32x8;     // 指向第二层 Logical Memory TCD 名称
+        MemoryInstanceName : LM_0_inst;   // 相对 Cluster 的逻辑实例路径（BIRA/BISR 必需）
+        ConfigurationData  : 1'b0;        // 可选（默认 0），驱动 Function:ConfigurationData 端口
+        PipelineDepth      : 2;           // 默认 0；含集群内全部输入+输出流水线级数，覆盖逻辑/物理库中的同名值（p.524）
+
+        // PinMappings 只写数据/地址/组写使能及多端口绑定；Clock/WE/RE 按 Function 自动隐式映射
+        PinMappings {
+          LogicalMemoryDataInput[7:0]  : InterfaceDataInput[7:0];
+          LogicalMemoryDataOutput[7:0] : InterfaceDataOutput[7:0];
+          LogicalMemoryAddress[4:0]    : InterfaceAddress[4:0];
+        }
+      }
+    }
+  }
+}
+```
+
+#### 1.3 Cluster `PinMappings` 的多端口与特殊规则（`官方原文` pp. 528–535）
+
+当逻辑存储器为多端口（如 `2R2W`、`2R1W`）时，`PinMappings` 在 `LogicalMemoryToInterfaceMapping` 中可重复多次，每个逻辑端口对应一个 `PinMappings` 块：
+
+- 必须为所有 `LogicalPort`-specific 端口（`Address`、`Data`、`ReadEnable`、`WriteEnable`、`GroupWriteEnable`）添加 `LogicalPort : A;`（支持多标签如 `LogicalPort : A,E;`），并禁用 `ReadAddress`/`WriteAddress`；
+- 在每个 `PinMappings` 中通过 `LogicalMemoryLogicalPort(W1) : InterfaceLogicalPort(A);` 建立端口组绑定；若共享总线接口侧对多端口做了复用以节省布线，在 `MemoryBistInterface/Port` 中声明 `Function : TestPortSelect;` 端口（可与 `MemoryGroupAddress` 共用同一物理总线，但必须连续位于 LSB 或 MSB 侧，p. 521），并在对应 `PinMappings` 中写入 `TestPortSelect : 1'b0;` / `1'b1;`（单方向唯一端口可填 `x`）；
+- 若同一 Cluster 混装多端口与单端口存储器，且第三方单端口物理库未写 `LogicalPort`，可用短横线占位：`LogicalMemoryLogicalPort(-) : InterfaceLogicalPort(A);` 与 `PhysicalMemoryLogicalPort(-) : LogicalMemoryLogicalPort(RW1);`（p. 530）。
+
+---
+
+### 2. 第二层：Logical Memory TCD（Learning 前后官方对比，`官方原文` pp. 323–327, 525–533）
+
+Logical Memory TCD 是标准 `Core/Memory` 语法的超集，额外增加 `MemoryGroupAddressDecoding`（Usage 2）和 `PhysicalToLogicalMapping` 两个 wrapper。
+
+#### 2.1 Before Learning（不含 P2L 的逻辑 Stub）
+
+执行 Shared Bus Learning 之前，工程师只需准备该逻辑存储器的外部视角定义（算法、操作集、逻辑端口、地址分段计数器）：
+
+```tcl
+// [官方语法改编] 基于 Tessent MemoryBIST User's Manual v2023.1 Figure 6-6 & Figure 6-7 (pp.323-325)
+// Learning 前不含 MemoryGroupAddressDecoding 与 PhysicalToLogicalMapping；未在实机运行验证。
+
+Core(LM_32x8) {
+  Memory {
+    MemoryType    : SRAM;
+    LogicalPorts  : 1RW;            // 单端口 SRAM；多端口（如 1R1W）才改用 SyncWR / SyncWRvcd（pp.452, 616）
+    Algorithm     : SMarchCHKBcil;
+    OperationSet  : Sync;           // 单端口同步存储器用 Sync；SyncWR 仅用于多端口同步存储器（p.616）
+    NumberOfWords : 32;
+
+    Port(CLK) {
+      Function  : Clock;
+      Direction : Input;
+    }
+    Port(A[4:0]) {
+      Function  : Address;
+      Direction : Input;
+    }
+    Port(D[7:0]) {
+      Function  : Data;
+      Direction : Input;
+    }
+    Port(Q[7:0]) {
+      Function  : Data;
+      Direction : Output;
+    }
+    Port(WE) {
+      Function  : WriteEnable;
+      Direction : Input;
+    }
+    Port(RE) {
+      Function  : ReadEnable;
+      Direction : Input;
+    }
+
+    AddressCounter {
+      Function(Address) {
+        LogicalAddressMap {
+          ColumnAddress[0:0] : Address[0:0];
+          RowAddress[3:0]    : Address[4:1];
+        }
+      }
+      Function(ColumnAddress) { CountRange [0:1];  }
+      Function(RowAddress)    { CountRange [0:15]; }
+    }
+  }
+}
+```
+
+#### 2.2 After Learning（自动补全 P2L 并写入 `memory_tcd_outdir/` 后）
+
+运行 Shared Bus Learning 后，Tessent 自动把下面两个块追加写入 Logical Memory TCD（`MemoryGroupAddressDecoding` + 4 个 `PhysicalToLogicalMapping`，引自官方 v2023.1 pp. 326–327, 364 原文案例）：
+
+```tcl
+// [官方原文 + 中文注释] 映射块逐字引自 Tessent MemoryBIST User's Manual v2023.1 pp.326-327, 364
+// （原例已补充缺失分号）；Clock / WE / RE 按相同 Port Function 隐式广播映射，不写入 PinMappings。
+
+Core(LM_32x8) {
+  Memory {
+    // ... 保留 Before Learning 中的 MemoryType / Algorithm / OperationSet / Port / AddressCounter ...
+
+    // Usage 2：仅在垂直拼接或伪垂直堆叠时需要（纯水平拼接无需此块，p.338）
+    // A[4]=0 同时选中低位水平拼接对（MSB_lower, LSB_lower）；A[4]=1 选中高位对
+    MemoryGroupAddressDecoding(Address[4]) {
+      Code(1'b0) : MSB_lower, LSB_lower;
+      Code(1'b1) : MSB_upper, LSB_upper;
+    }
+
+    // 每颗物理 SRAM 对应一个 PhysicalToLogicalMapping 块
+    // 合法 PinMappings 仅包含 PhysicalMemory{DataInput|DataOutput|Address|WriteAddress|ReadAddress|GroupWriteEnable|LogicalPort}
+    PhysicalToLogicalMapping(MSB_lower) {
+      MemoryTemplate     : SYNC_1RW_16x4;
+      MemoryInstanceName : MSB_lower_inst; // 相对 LM_0_inst 的路径（BIRA/BISR 必需，p.364）
+      PinMappings {
+        PhysicalMemoryDataInput[3:0]  : LogicalMemoryDataInput[7:4];
+        PhysicalMemoryDataOutput[3:0] : LogicalMemoryDataOutput[7:4];
+        PhysicalMemoryAddress[3:0]    : LogicalMemoryAddress[3:0];
+      }
+    }
+
+    PhysicalToLogicalMapping(LSB_lower) {
+      MemoryTemplate     : SYNC_1RW_16x4;
+      MemoryInstanceName : LSB_lower_inst;
+      PinMappings {
+        PhysicalMemoryDataInput[3:0]  : LogicalMemoryDataInput[3:0];
+        PhysicalMemoryDataOutput[3:0] : LogicalMemoryDataOutput[3:0];
+        PhysicalMemoryAddress[3:0]    : LogicalMemoryAddress[3:0];
+      }
+    }
+
+    PhysicalToLogicalMapping(MSB_upper) {
+      MemoryTemplate     : SYNC_1RW_16x4;
+      MemoryInstanceName : MSB_upper_inst;
+      PinMappings {
+        PhysicalMemoryDataInput[3:0]  : LogicalMemoryDataInput[7:4];
+        PhysicalMemoryDataOutput[3:0] : LogicalMemoryDataOutput[7:4];
+        PhysicalMemoryAddress[3:0]    : LogicalMemoryAddress[3:0];
+      }
+    }
+
+    PhysicalToLogicalMapping(LSB_upper) {
+      MemoryTemplate     : SYNC_1RW_16x4;
+      MemoryInstanceName : LSB_upper_inst;
+      PinMappings {
+        PhysicalMemoryDataInput[3:0]  : LogicalMemoryDataInput[3:0];
+        PhysicalMemoryDataOutput[3:0] : LogicalMemoryDataOutput[3:0];
+        PhysicalMemoryAddress[3:0]    : LogicalMemoryAddress[3:0];
+      }
+    }
+  }
+}
+```
+
+对照该 2×2 堆叠案例，逻辑到物理的完整连接（含隐式广播信号）一览如下：
+
+| Logical 信号（`LM_32x8`） | `LSB_lower`（`16x4`） | `MSB_lower`（`16x4`） | `LSB_upper`（`16x4`） | `MSB_upper`（`16x4`） | TCD 表达方式 |
+|---|---|---|---|---|---|
+| `A[4]` | 译码 `1'b0` 选中 | 译码 `1'b0` 选中 | 译码 `1'b1` 选中 | 译码 `1'b1` 选中 | `MemoryGroupAddressDecoding(Address[4])` |
+| `A[3:0]` | `A[3:0]` | `A[3:0]` | `A[3:0]` | `A[3:0]` | `PinMappings` 显式映射 |
+| `D[3:0]` / `Q[3:0]` | `D[3:0]` / `Q[3:0]` | `-` | `D[3:0]` / `Q[3:0]` | `-` | `PinMappings` 显式映射 |
+| `D[7:4]` / `Q[7:4]` | `-` | `D[3:0]` / `Q[3:0]` | `-` | `D[3:0]` / `Q[3:0]` | `PinMappings` 显式映射 |
+| `CLK` / `WE` / `RE` | 广播 | 广播 | 广播 | 广播 | **按同 `Function` 隐式映射，不写进 `PinMappings`** |
+
+> **P2L 输出注意事项（`官方原文` v2023.1 p. 341）**：若原始 Logical TCD 文件中混写了自定义 `Algorithm` 或 `OperationSet` 等其他配置数据，执行 P2L 生成后这些非模板数据**不会保留在输出文件中**。Siemens EDA 官方明确建议将自定义算法与操作集放在独立文件中。
+
+#### 2.3 伪垂直堆叠（Pseudo-Vertical Stacking）写法与 4 条硬约束（`官方原文` pp. 327–334）
+
+伪垂直堆叠指用容量为 $W \times D$ 的物理存储器，实现逻辑维度为 $(n \cdot W) \times (D / n)$ 的逻辑存储器（$n$ 通常为 2 的幂）。例如用 1 颗 `32x16` 物理 SRAM（`PM_32x16`）实现 1 颗 `64x8` 逻辑存储器（`LM_64x8`）：用逻辑高位地址 `A[5]` 选择数据通路低半段 `[7:0]` 或高半段 `[15:8]`，并通过多个 `PhysicalToLogicalMapping` **指向同一个 `MemoryInstanceName`** 来描述（pp. 329–330 原文示例）：
+
+```tcl
+// [官方原文] 摘自 Tessent MemoryBIST User's Manual v2023.1 pp.329-330
+MemoryGroupAddressDecoding(Address[5]) {
+  Code(1'b0) : MEM_LSB;
+  Code(1'b1) : MEM_MSB;
+}
+PhysicalToLogicalMapping(MEM_LSB) {
+  MemoryTemplate     : SYNC_1RW_32x16_RC_BISR;
+  MemoryInstanceName : PM_32x16;   // 与下方 MEM_MSB 指向同一物理实例
+  PinMappings {
+    PhysicalMemoryDataInput[7:0]  : LogicalMemoryDataInput[7:0];
+    PhysicalMemoryDataOutput[7:0] : LogicalMemoryDataOutput[7:0];
+    PhysicalMemoryAddress[4:0]    : LogicalMemoryAddress[4:0];
+  }
+}
+PhysicalToLogicalMapping(MEM_MSB) {
+  MemoryTemplate     : SYNC_1RW_32x16_RC_BISR;
+  MemoryInstanceName : PM_32x16;
+  PinMappings {
+    PhysicalMemoryDataInput[15:8]  : LogicalMemoryDataInput[7:0];
+    PhysicalMemoryDataOutput[15:8] : LogicalMemoryDataOutput[7:0];
+    PhysicalMemoryAddress[4:0]     : LogicalMemoryAddress[4:0];
+  }
+}
+```
+
+官方对伪垂直堆叠规定了 4 条硬性限制（pp. 333–334）：
+
+1. **物理数据映射必须对称**：若物理库含 `PhysicalDataMap`，各分区内部数据位映射必须对称，否则工具无法忽略非对称映射而强制降级为 `logical` 访问粒度。
+2. **未使用物理位必须位于各分区的 MSB**：例如用 `32x16` 实现 `64x7` 时，合法写法是 `[6:0]` 与 `[14:8]`（空出 bit 7 与 bit 15）；若写成 `[7:1]` 空出 LSB，则不支持 `physical` 访问粒度。
+3. **配置查看时机**：`report_memory_cluster_configuration` 必须在 **`check_design_rules` 之后**执行，否则对伪垂直堆叠逻辑存储器会误报为 `logical` 级别。
+4. **列修复写法限制**：伪垂直堆叠模式下，`RedundancyAnalysis/ColumnSegment/ShiftedIORange` 必须使用总线形式，不支持逗号分隔的标量端口列表。
+
+---
+
+### 3. 第三层：Physical Memory TCD / `.memlib` 与 `OperationSet`（`官方原文` + 实车源码核验）
+
+Physical Memory TCD 与普通非 Shared Bus 流程完全相同（v2023.1 p. 335），通常由 Memory Compiler 直接生成。对比 *Tessent MemoryBIST User's Manual v2023.1* Appendix A（`Core/Memory`，pp. 447–452）与 Saarland University 公开的 TSMC 28nm ARM Physical IP 实车模型 `rf2_32x128_wm1.memlib`（358 行完整原件，`官方原文` / 实车源码核验）：
+
+- **现代 `.tcd` 与旧 `.memlib` 的兼容规则（v2023.1 pp. 448, 516）**：Tessent Shell 原生兼容 LogicVision `MemoryTemplate` / `MemoryClusterTemplate` 格式并在读入时自动转译为 `Core(module_name) { Memory { ... } }` / `Core(core_name) { MemoryCluster { ... } }`；唯一硬要求是 `.memlib` 中 `MemoryTemplate(name)` 必须与内部 `CellName` 一致。
+- **五大核心组成**：
+  1. **顶层属性**：`MemoryType : sram | rom | dram`、`LogicalPorts : nRnWnRW`、`NumberOfWords`、`NumberOfBits`、`Algorithm`（默认 `SMarchCHKBci`）、`OperationSet`、`BitGrouping`、`DataOutStage : none | StrobingFlop`、`ShadowRead / ShadowWrite`、`ConcurrentRead / ConcurrentWrite`、`PipelineDepth`（p. 447）。
+  2. **`AddressCounter`（逻辑地址到物理行/列/Bank 拆分）**：
+     ```tcl
+     // [实车原件摘录] sample_rf2_32x128_wm1.memlib 第 58-71 行
+     AddressCounter {
+       Function (Address) {
+         LogicalAddressMap {
+           ColumnAddress[0] : Address[0];
+           RowAddress[3:0]  : Address[4:1];
+         }
+       }
+       Function (ColumnAddress) { CountRange [0:1]; }
+       Function (RowAddress)    { CountRange [0:15]; }
+     }
+     ```
+  3. **`PhysicalAddressMap` & `PhysicalDataMap`**：实车 `rf2_32x128_wm1.memlib` 第 80–143 行中 `Data[0..63]` 全部声明了反相极性 `NOT d[0..63]`，确保物理棋盘格图案准确。
+  4. **`Port (...)`**：逐引脚声明 `Function`、`Direction`、`LogicalPort`、`Polarity`、`SafeValue` 及 `EmbeddedTestLogic { TestInput; TestOutput; }`。
+  5. **`RedundancyAnalysis` 与 `OperationSet`**：可修复物理宏内置 `RedundancyAnalysis`（含 `RowSegment` / `ColumnSegment` / `SpareElement`）；自定义读写波形在独立的 `MemoryOperationsSpecification` 中编写，采用 snake_case 属性 **`strobe_data_out`**（并非旧资料中的 CamelCase `StrobeDataOut`）：
+     ```tcl
+     // [官方原文] 摘自 Tessent MemoryBIST User's Manual v2023.1 pp.615, 617, 623
+     MemoryOperationsSpecification {
+       OperationSet(my_custom_opset) {
+         SignalPipelineStages {
+           read_enable     : 0;
+           write_enable    : 0;
+           strobe_data_out : 0;   // 延迟比较使能拍数（若含 validData 端口则必须为 0，p.617）
+         }
+         Operation(Read) {
+           Cycle {
+             select          : on;
+             read_enable     : on;
+             strobe_data_out : on; // 仅在当前时钟周期有效，采样并比对输出数据（p.624）
+           }
+         }
+       }
+     }
+     ```
+     官方内置操作集模板位于 `<install_dir>/lib/technology/icbist/lvision/example`（v2023.1 p. 615）。
+
+---
+
+## 二、Shared Bus Learning、校验与插入全流程脚本（`官方原文` + `官方语法改编`）
 
 ```mermaid
 %%{init: {"themeVariables": {"fontSize": "16px"}, "flowchart": {"nodeSpacing": 40, "rankSpacing": 50, "padding": 16}}}%%
 flowchart TB
     A["1. 准备逻辑基线<br/>Cluster TCD + Logical Stub"]
-    B["2. 逻辑层校验（阶段 A）<br/>校验接口映射与选通码"]
-    C["3. 生成物理 RAM<br/>Compiler 输出 .memlib/.tcd"]
-    D["4. 集成物理 RAM<br/>在 Cluster RTL 中完成例化"]
-    E["5. P2L 自动学习（阶段 B）<br/>自动回填至 memory_tcd_outdir"]
-    F["6. 物理层三项校验（阶段 C）<br/>无遗漏 / 映射 / PipelineDepth"]
+    B["2. 逻辑层校验（可选）<br/>校验接口映射与唯一选通码"]
+    C["3. 物理 RAM 集成<br/>Compiler 生成并在 RTL 例化"]
+    D["4. P2L 自动学习<br/>回填至 memory_tcd_outdir"]
+    E["5. 物理层三项校验<br/>无遗漏 / 映射 / PipelineDepth"]
+    F["6. 标准 DFT 插入与验证<br/>DftSpec + PatternsSpec"]
 
     A --> B --> C --> D --> E --> F
 ```
 
-实际工程中，前置的 Cluster TCD 与 Logical Stub 通常有两类来源：商业处理器 IP（如 Arm 核）往往随交付包提供接口描述并通过转换流程得到骨架；自研大型 CPU / AI 核则更适合把总线到存储器的映射收敛为结构化表格，例如《香山处理器南湖--DFT设计范例》（https://www.icviews.cn/semiCommunity/postDetail/5437 ，第 3.4.1 节）用 `MBIST_L1.csv`、`MBIST_L2.csv`、`MBIST_L3S0.csv`–`MBIST_L3S3.csv` 管理全部映射，再以脚本 `MbistIntfTcdGen.py –csv MBIST_L1.csv` 批量生成 EDA 工具输入件。
-
-### 1. 阶段 A：物理 RAM 集成前的逻辑层校验（v2023.4 pp. 2864–2866）
-
-在仅具备逻辑存储器模型、尚未集成物理 SRAM 且 Logical TCD 尚未含 `PhysicalToLogicalMapping` 时，可先在 `setup` 模式下启用 `-logical_memory_to_interface_only`，仅验证设计网表与 Memory Cluster TCD 中 `LogicalMemoryToInterfaceMapping` 的一致性和逻辑选通码唯一性：
+### 1. 阶段 A：P2L 自动学习生成（`官方语法改编`，对齐 v2023.1 pp. 339–341 & v2023.4 pp. 2861–2863）
 
 ```tcl
-# [官方语法改编] 核心校验命令取自 Tessent Shell Reference Manual v2023.4 p. 2866；
-# 外围加载语句与路径为按同一案例（u_cpu_cluster / LM_0 / PM_256x32）组合的流程示例，未经过实机验证。
+# [官方语法改编] 核心结构与选项直接对齐 v2023.1 pp.339-341 与 v2023.4 pp.2861-2863；
+# 模块命名对齐本文 2x2 闭环案例（CLUSTER / LM_32x8 / SYNC_1RW_16x4）；未经过实机验证。
 
-set_context dft -rtl -design_id rtl_log_val
-read_cell_library ../library/tessent/adk.tcelllib
+set_context dft -rtl
+read_cell_library ../tech_cells.lib
 
-# 区分加载 Cluster TCD 与 Logical Memory Stub TCD
-set_design_sources -format tcd_memory_cluster -y ../library/cluster_tcd -extensions tcd_mem_cluster_lib
-set_design_sources -format tcd_memory         -y ../library/logical_stub -extensions tcd_mem_lib
+# 加载 Cluster TCD、不含 P2L 的 Logical Stub 与 Physical TCD
+# 注：v2023.4 支持区分 -format tcd_memory_cluster（默认 tcd_mem_cluster_lib）与 -format tcd_memory；
+# v2023.1 亦支持统一 -format tcd_memory 或显式 read_core_descriptions（p.339, p.351）
+set_design_sources -format tcd_memory_cluster -y ../MEM/cluster  -extensions tcd_mem_cluster_lib
+set_design_sources -format tcd_memory         -y ../MEM/logical  -extensions tcd_mem_lib
+set_design_sources -format tcd_memory         -y ../MEM/physical -extensions {tcd_mem_lib memlib}
 
-read_verilog -f cluster_logical_rtl.list
-set_current_design u_cpu_cluster
+set_design_sources -format verilog -y ../RTL -extensions {v vb}
+read_verilog ../RTL/CLUSTER.vb
+
+# 官方强烈建议在隔离的单 Cluster 设计上执行 Learning（v2023.1 p.350）
+set_current_design CLUSTER
+add_clocks clk -period 12ns
+set_design_level sub_block
 set_dft_specification_requirements -memory_test on
 
-# 仅校验设计中的逻辑存储器模块（LM_*）与 Cluster TCD 的 LogicalMemoryToInterfaceMapping
-set_memory_cluster_validation_options {LM.*} -regexp \
-    -logical_memory_to_interface_only
-
-# check_design_rules 自动执行初始化文件并从 setup 切换至 analysis，无需再调 set_system_mode analysis
-check_design_rules
-```
-
-### 2. 阶段 B：物理 RAM 集成后的 P2L 自动学习生成（v2023.4 pp. 2861–2863）
-
-集成物理 SRAM 后，官方建议将 `current_design` 限定为仅包含单个 Memory Cluster 及其物理存储器的精简范围，同时加载 **Memory Cluster TCD**、**Physical Memory TCDs** 以及**尚不含 P2L 信息的 Logical Memory TCDs**，再开启自动学习：
-
-```tcl
-# [官方语法改编] 核心生成命令与默认行为取自 Tessent Shell Reference Manual v2023.4 pp. 2861-2863；
-# 外围加载语句为按同一案例（u_cpu_cluster / LM_0 / PM_256x32）组合的流程示例，未经过实机验证。
-
-set_context dft -rtl -design_id rtl_p2l
-read_cell_library ../library/tessent/adk.tcelllib
-
-# 加载三类库：Cluster TCD、Logical Stub TCD、Physical RAM .memlib/.tcd
-set_design_sources -format tcd_memory_cluster -y ../library/cluster_tcd -extensions tcd_mem_cluster_lib
-set_design_sources -format tcd_memory         -y ../library/logical_stub -extensions tcd_mem_lib
-set_design_sources -format tcd_memory         -y ../library/physical_ram -extensions memlib
-
-read_verilog -f cluster_physical_rtl.list
-set_current_design u_cpu_cluster
-set_dft_specification_requirements -memory_test on
-
-# 启用 P2L 自动学习（注意：-generate_physical_to_logical_info 为独立开关，不带 on 参数）
-# 该命令会在当前目录生成 <design_name>_<design_id>.memory_cluster_mbist_mode_init
+# 启用 P2L 自动学习（-generate_physical_to_logical_info 为独立开关，不带 on 参数）
+# 自动在当前目录生成 <design_name>_<insertion_id>.memory_cluster_mbist_mode_init
 set_memory_cluster_library_generation_options \
     -generate_physical_to_logical_info \
     -output_directory ./memory_tcd_outdir \
     -effort_level high
 
-# check_design_rules 自动运行上述 init 文件，完成追踪分析并将更新后的 Logical TCD 写入 memory_tcd_outdir
+# check_design_rules 自动执行 init 文件、完成扁平化追踪并将更新后的 Logical TCD 写入 memory_tcd_outdir
 check_design_rules
 ```
 
-`set_memory_cluster_library_generation_options` 在 v2023.4 手册（pp. 2861–2863）中的其余官方开关包括：
+`set_memory_cluster_library_generation_options` 其余官方选项（v2023.4 pp. 2861–2863）：`-cluster_instances <list>`、`-init_file_name <file>`、`-original_location`（与 `-output_directory` 互斥，必须配 `-output_file_extension` 或 `-replace`）、`-effort_level {high | low}`（解决未初始化寄存器 X 态传播）、`-off`。
 
-- `-cluster_instances <list>`：指定要学习的集群实例；省略时工具对每种集群模块默认任选一个实例并在切换模式时报告实例名。
-- `-init_file_name <file>`：指定自定义初始化文件，替代自动生成的 `<design_name>_<design_id>.memory_cluster_mbist_mode_init`。
-- `-output_directory <dir>` 与 `-original_location`（互斥）：默认输出到当前目录的 `memory_tcd_outdir`；若使用 `-original_location` 写回原目录，必须同时配合 `-output_file_extension`（更换或追加后缀，如 `tcd.modified`）或 `-replace`，官方不建议直接覆盖原始 Stub 文件。
-- `-effort_level {high | low}`：当未初始化寄存器引发 X 态传播阻断追踪时，`high` 会在需要时自动执行二次分析，但耗时显著增加。
-- `-off`：关闭先前开启的生成选项（与其余参数互斥）。
+### 2. 阶段 B：物理层与逻辑层库校验（`官方语法改编`，对齐 v2023.1 pp. 342–346 & v2023.4 pp. 2864–2866）
 
-### 3. 阶段 C：物理层全量三项库校验（v2023.4 pp. 2864–2866）
-
-学习产出写入 `memory_tcd_outdir` 后，在后续验证流程中改加载更新后的 Logical Memory TCD，再执行不带 `-logical_memory_to_interface_only` 的物理层校验：
+**物理层全量校验**（改加载 `./memory_tcd_outdir` 下含 P2L 的 Logical TCD，匹配本文案例的 `SYNC_1RW_16x4`）：
 
 ```tcl
-# [官方语法改编] 核心校验命令格式取自 Tessent Shell Reference Manual v2023.4 p. 2866
-# （手册原示例匹配 {SYNC.* RAM.*}）；此处统一改配本文案例物理宏命名（PM_256x32）并补全外围加载语句，未经过实机验证。
+# [官方语法改编] 核心校验命令对齐 v2023.1 p.344 与 v2023.4 p.2866；未经过实机验证。
 
-set_context dft -rtl -design_id rtl_phys_val
-read_cell_library ../library/tessent/adk.tcelllib
+set_context dft -rtl
+read_cell_library ../tech_cells.lib
+set_design_sources -format tcd_memory_cluster -y ../MEM/cluster      -extensions tcd_mem_cluster_lib
+set_design_sources -format tcd_memory         -y ./memory_tcd_outdir -extensions tcd_mem_lib
+set_design_sources -format tcd_memory         -y ../MEM/physical     -extensions {tcd_mem_lib memlib}
+# 与 Learning 阶段保持一致，保留 Verilog 搜索路径，确保分散在多个文件的子模块可正确展开（v2023.1 p.343）
+set_design_sources -format verilog -y ../RTL -extensions {v vb}
+read_verilog ../RTL/CLUSTER.vb
 
-set_design_sources -format tcd_memory_cluster -y ../library/cluster_tcd  -extensions tcd_mem_cluster_lib
-set_design_sources -format tcd_memory         -y ./memory_tcd_outdir     -extensions tcd_mem_lib
-set_design_sources -format tcd_memory         -y ../library/physical_ram -extensions memlib
-
-read_verilog -f cluster_physical_rtl.list
-set_current_design u_cpu_cluster
+set_current_design CLUSTER
+add_clocks clk -period 12ns
+set_design_level sub_block
 set_dft_specification_requirements -memory_test on
 
-# 匹配本文案例中的物理存储器模块名（PM_256x32）；官方手册 p.2866 原示例为 {SYNC.* RAM.*}
-set_memory_cluster_validation_options {PM_.*} -regexp
-
-# 触发追踪式三项校验：无遗漏 / LogicalMemoryToInterfaceMapping 与 PhysicalToLogicalMapping 连通性 / PipelineDepth
+# 匹配设计中的物理存储器模块名（本案例为 SYNC_1RW_16x4）
+set_memory_cluster_validation_options {SYNC_1RW_.*} -regexp
 check_design_rules
 ```
 
----
-
-## 二、语法世代与文件格式基线：`.tcd` vs `.memlib`
-
-阅读或排查库文件前，应分清现代 Tessent Shell `.tcd` 与传统 LogicVision `.memlib` 两代格式。根据 *Tessent™ Shell User's Manual, v2021.3*（https://www.lirmm.fr/~virazel/COURS/M2%20-%20HAE926E/Labs/tshell_user.pdf ，pp. 89, 118, 231, 521）、*Tessent™ Shell Reference Manual, v2023.4*（pp. 1575, 2579, 5073）以及 Saarland University 公开的 TSMC 28nm `.memlib` 模型（https://gitlab.cs.uni-saarland.de/os/swish-24ws/project-vortex-swish/-/raw/edf492a55f05edd4ee38a63e42257c44a65420db/hw/models/memory/cln28hpc/rf2_32x128_wm1/rf2_32x128_wm1.memlib ），两者特征如下：
-
-| 对比维度 | 现代 Tessent Shell `.tcd`（已核验） | 传统 `.memlib`（已核验，Compiler 常输出） |
-|---|---|---|
-| **顶层容器** | `Core(<module_name>) { ... }`；v2023.4 p. 5073 与 p. 2068 确认存储器域使用 `/Core/Memory`、共享总线集群使用 `/Core/MemoryCluster`、扫描域使用 `/Core/Scan` | `MemoryTemplate (<cell_name>) { ... }` |
-| **词法约定** | 块名加圆括号参数 `Wrapper(id) { ... }`；属性用冒号与分号结束 `key : value;`；注释支持 `//` | 同属块状配置语法，`key : value;` 与花括号嵌套，支持 `//` 与 `/* ... */` |
-| **加载与转译** | `set_design_sources -format tcd_memory_cluster` / `-format tcd_memory` 或 `read_core_descriptions <files>` | `set_design_sources -format tcd_memory -extensions memlib`，读入内存后映射到 TCD 配置分区 |
-| **综合后映射** | `tshell_user.pdf` p. 89 确认：`-no_rtl` 阶段读入综合网表时，工具自动更新当前设计的 ICL 与 TCD 端口/实例映射 | 仅作为源物理库加载 |
-
----
-
-## 三、三层 TCD 内部内容拆解
-
-> **重要警示（概念闭环示例说明）**：为了完整说明三层 TCD 的职责衔接，下面前两小节使用同一个虚构的闭环场景（Cluster `u_cpu_cluster` 挂接 1 个逻辑存储器 `LM_0` [256×64]，底层由两颗 256×32 物理 SRAM `PM_256x32` 水平拼接）。由于未取得 *Tessent MemoryBIST User's Manual* 原文，前两小节代码块**全部为概念伪代码，禁止直接作为工程模板使用**；代码块注释中逐项标明了哪些 wrapper 名已由 v2023.4 手册确认、哪些子字段仍属待核验项。第三小节则完全基于已下载核验的真实 TSMC 28nm `.memlib` 原件拆解。
-
-### 1. 第一层：Memory Cluster TCD（概念伪代码）
-
-v2023.4 手册（pp. 2068, 2864–2865, 5073）确认了 Memory Cluster TCD 位于 `/Core/MemoryCluster`，内部通过 `LogicalMemoryToInterfaceMapping` 描述逻辑存储器到共享总线接口的映射，并为每个逻辑存储器关联选通码与 `PipelineDepth`。注意：**`MemoryGroupAddressDecoding` 不属于 Cluster TCD**，而是 P2L Learning 后写入 Logical Memory TCD 的 wrapper（v2023.4 p. 2861, p. 4585）。
+**逻辑层提前校验**（物理 RAM 尚未集成、RTL 仅例化行为级/通用逻辑 RAM 模块 `LM_*` 时）：
 
 ```tcl
-// =========================================================================
-// 【概念伪代码 — 禁止直接作为工程模板使用】
-// - 已由 v2023.4 手册原文核验的标识：Core(...)、MemoryCluster、
-//   LogicalMemoryToInterfaceMapping、PipelineDepth
-// - 待 MemoryBIST 专用手册核验的内部子字段：MemoryBistInterface、Port 属性集、
-//   MemoryTemplate、SelectionCode/ConfigurationData、PinMappings 语法细节
-// =========================================================================
-
-Core(u_cpu_cluster) {
-    MemoryCluster {
-        // 模块边界非总线控制引脚（如时钟与 MBIST 模式安全值）
-        Port (clk) { Direction : Input; Function : Clock; }
-        Port (func_test_mode) { Direction : Input; SafeValue : 0; }
-
-        // 共享总线接口引脚声明（具体 wrapper 名与 Function 枚举须以 MemoryBIST 手册为准）
-        MemoryBistInterface (SB_IF_0) {
-            Port (mbist_addr[7:0])  { Direction : Input;  Function : Address; }
-            Port (mbist_din[63:0])  { Direction : Input;  Function : DataInput; }
-            Port (mbist_dout[63:0]) { Direction : Output; Function : DataOutput; }
-            Port (mbist_wen)        { Direction : Input;  Function : WriteEnable; }
-            Port (mbist_ren)        { Direction : Input;  Function : ReadEnable; }
-            Port (mbist_sel[1:0])   { Direction : Input;  Function : ConfigurationData; }
-
-            // 逻辑存储器到共享总线接口的映射（v2023.4 p.2864-2865 确认该 wrapper 位于 Cluster TCD）
-            LogicalMemoryToInterfaceMapping (LM_0) {
-                MemoryTemplate : LM_256X64; // 指向第二层 Logical Memory TCD
-                // 逻辑选通码与周围流水线级数（P）：描述 RTL 中已有的前向+回向寄存器总级数，不含 RAM 操作周期
-                PipelineDepth  : 2;
-                // <SelectionCode / ConfigurationData 精确属性名待专用手册核验>
-
-                // 逻辑存储器端口与共享总线边界端口的连接关系（精确语法待专用手册核验）
-                PinMappings {
-                    LogicalAddress[7:0]   : mbist_addr[7:0];
-                    LogicalDataIn[63:0]   : mbist_din[63:0];
-                    LogicalDataOut[63:0]  : mbist_dout[63:0];
-                    LogicalWriteEnable    : mbist_wen;
-                    LogicalReadEnable     : mbist_ren;
-                    // 时钟关联说明：Logical.CLK 在概念上由 Cluster 边界的 clk 时钟域驱动；
-                    // Cluster TCD 中是否需在 PinMappings 显式映射时钟，或由工具按时钟域自动关联，须以 MemoryBIST 专用手册为准
-                }
-            }
-        }
-    }
-}
+# [官方原文命令] 摘自 v2023.4 p.2866（在相同 setup 流程中替换上述校验命令）
+set_memory_cluster_validation_options {LM.*} -regexp \
+    -logical_memory_to_interface_only
+check_design_rules
 ```
 
-### 2. 第二层：Logical Memory TCD（Learning 前后对比，概念伪代码）
+### 3. 阶段 C：DFT 插入、模式生成与仿真脚本（`官方语法改编`，对齐 v2023.1 pp. 350–359）
 
-工程师在运行 Shared Bus Learning 之前，必须先准备一份**不含 P2L 信息的 Logical Memory TCD（Stub）**，声明逻辑存储器的地址空间、位宽、逻辑端口视图及默认算法/操作集。随后运行 `set_memory_cluster_library_generation_options -generate_physical_to_logical_info`，工具遍历扁平化 RTL 网表，在 Logical Memory TCD 中**自动追加 `MemoryGroupAddressDecoding` 与 `PhysicalToLogicalMapping` 两个 wrapper**（v2023.4 p. 2861），并将完整文件输出到 `memory_tcd_outdir/`。
-
-**Before Learning（工程师/脚本提供的逻辑空壳 Stub，概念伪代码）：**
+完成 Learning 与校验后，将完整的三层 TCD 加载进顶层芯片或父模块（如 `CORE`，内部例化 `CLUSTER`），执行标准的 Tessent Shell MBIST 插入、ICL 提取、测试向量生成与仿真流程：
 
 ```tcl
-// =========================================================================
-// 【概念伪代码 — Before Learning（Logical TCD Stub）— 禁止直接作模板】
-// 说明：在集成物理 RAM 前或执行 P2L Learning 前，只需定义逻辑视图的容量、位宽、
-// 端口与默认算法，不包含任何物理 SRAM 映射。
-// =========================================================================
+# [官方语法改编] 命令序列逐项对齐 Tessent MemoryBIST User's Manual v2023.1 pp.351-359；
+# 路径与文件名需按实际项目替换，未经过实机运行验证。
 
-Core(LM_256X64) {
-    Memory {
-        MemoryType    : SRAM;
-        NumberOfWords : 256;
-        // 逻辑端口完整定义（显式体现 8-bit 地址与 64-bit 读写数据位宽）
-        Port (A[7:0])  { Direction : Input;  Function : Address; }
-        Port (D[63:0]) { Direction : Input;  Function : Data; }
-        Port (Q[63:0]) { Direction : Output; Function : Data; }
-        Port (WE)      { Direction : Input;  Function : WriteEnable; }
-        Port (RE)      { Direction : Input;  Function : ReadEnable; }
-        Port (CLK)     { Direction : Input;  Function : Clock; }
+set_context dft -rtl -design_id rtl
+read_cell_library ../tech_cells.lib
 
-        Algorithm     : SMarchCHKBcil;
-        OperationSet  : SyncWR;
-        // Learning 前此处无 MemoryGroupAddressDecoding 与 PhysicalToLogicalMapping
-    }
-}
+# 1. 加载完整三层 TCD（或改用 set_design_sources -format tcd_memory_cluster / tcd_memory）
+read_core_descriptions {../MEM/cluster/CLUSTER.tcd_mem_cluster_lib \
+                        ./memory_tcd_outdir/LM_32x8.tcd_mem_lib \
+                        ../MEM/physical/SYNC_1RW_16x4.tcd_mem_lib}
+
+set_design_sources -format verilog -y ../MEM/physical -extensions {v vb}
+set_design_sources -format verilog -y ../RTL          -extensions {v vb}
+read_verilog {../RTL/CORE.vb ../RTL/CLUSTER.vb}
+set_current_design CORE
+
+# 2. 声明时钟与 MemoryBIST 需求，运行 DRC 进入 analysis 模式
+add_clocks clk -period 12ns
+set_design_level chip
+set_dft_specification_requirements -memory_test on
+check_design_rules
+
+# 3. 生成 DftSpecification 并核对 Shared Bus 展开后的 Controller Step 配置
+create_dft_specification -replace
+report_memory_cluster_configuration
+
+# 4. 生成并插入 Shared Bus Assembly（控制器、虚拟存储器、粘合逻辑与 IJTAG）及提取 ICL
+process_dft_specification
+extract_icl
+
+# 5. 生成并处理 PatternsSpecification（含 initialize_memory_cluster iCall 初始化序列）
+create_patterns_specification
+process_patterns_specification
+
+# 6. 运行并检查仿真（须预先用 set_simulation_library_sources 指定标准单元与 RAM 仿真模型）
+run_testbench_simulations
+check_testbench_simulations
 ```
 
-**After Learning（Shared Bus Learning 自动回填并写入 `memory_tcd_outdir/` 后，概念伪代码）：**
+### 4. Cluster 初始化文件机制与 Learning 硬性限制（`官方原文` v2023.1 pp. 346–350）
 
-```tcl
-// =========================================================================
-// 【概念伪代码 — After Learning（自动补全 P2L 后）— 禁止直接作模板】
-// - 已由 v2023.4 手册 p.2861 & p.4585 原文核验：
-//   Logical Memory TCD 自动生成 MemoryGroupAddressDecoding 与 PhysicalToLogicalMapping
-// - 待 MemoryBIST 专用手册核验：两个 wrapper 内部的精确子属性名与赋值格式
-// =========================================================================
+运行 Learning 或 Validation 命令时，工具会自动生成 `<design_name>_<insertion_id>.memory_cluster_mbist_mode_init`，默认对 `InterfaceReset`、`BistOn`、`ConfigurationData` 施加通用初始化序列（拉低复位 + 拉高请求保持 20 拍，再释放复位保持 50 拍，使用 `add_simulation_forces` 与 `simulate_clock_pulses`，p. 347）。手工修改该初始化文件有两条硬规则：
 
-Core(LM_256X64) {
-    Memory {
-        // ... 保留 Before Learning 中的逻辑容量、64-bit 端口与算法声明 ...
+1. **必须用内省命令替代硬编码路径**：由于验证阶段会执行快速综合导致名字变化，必须用 `get_ports` / `get_pins` / `get_modules -use_module_matching_options` 获取对象（p. 348）。
+2. **非顶层/非 Cluster 边界信号需提前保活**：若向初始化文件加入了内部引脚，必须在 `check_design_rules` 前执行 `set_attribute_value <pin_port_name> -name preserve_in_flat -value "yes"`，否则扁平模型找不到该引脚（p. 348）。
 
-        // 1. 工具自动生成的物理访问选通码块（v2023.4 p.2861, p.4585 确认归属 Logical TCD）
-        // 当 DftSpecification 中 memory_access_level=physical 时，控制器按此处的物理访问码分配独立 Step
-        MemoryGroupAddressDecoding {
-            // <物理存储器访问码/分组编码精确语法待 MemoryBIST 手册核验>
-        }
-
-        // 2. 工具自动生成的物理到逻辑映射块（以两颗 256x32 水平拼接成 256x64 为例）
-        PhysicalToLogicalMapping (PM_LOW) {
-            MemoryTemplate     : PM_256x32;               // 指向第三层 Physical Memory TCD
-            MemoryInstanceName : u_lm0_wrap/u_sram_low;   // 物理宏相对层次实例名（检索摘要印证）
-            PinMappings {
-                // 低 32-bit 数据切片与完整地址/控制/时钟映射（精确引脚关键字与极性写法待专用手册核验）
-                PhysicalAddress[7:0]  : LogicalAddress[7:0];
-                PhysicalDataIn[31:0]  : LogicalDataIn[31:0];
-                PhysicalDataOut[31:0] : LogicalDataOut[31:0];
-                PhysicalWriteEnable   : LogicalWriteEnable;
-                PhysicalReadEnable    : LogicalReadEnable;
-                PhysicalClock         : LogicalClock;
-                // 如带字节/位写掩码，还需对应切分 WriteMask 低段
-            }
-        }
-
-        PhysicalToLogicalMapping (PM_HIGH) {
-            MemoryTemplate     : PM_256x32;
-            MemoryInstanceName : u_lm0_wrap/u_sram_high;
-            PinMappings {
-                // 高 32-bit 数据切片与共享地址/控制/时钟映射
-                PhysicalAddress[7:0]  : LogicalAddress[7:0];
-                PhysicalDataIn[31:0]  : LogicalDataIn[63:32];
-                PhysicalDataOut[31:0] : LogicalDataOut[63:32];
-                PhysicalWriteEnable   : LogicalWriteEnable;
-                PhysicalReadEnable    : LogicalReadEnable;
-                PhysicalClock         : LogicalClock;
-                // 如带字节/位写掩码，还需对应切分 WriteMask 高段
-            }
-        }
-    }
-}
-```
-
-上述水平拼接案例的完整逻辑到物理信号对应关系如下（两颗物理宏均为 `256x32`，各自数据端口位宽均为 `[31:0]`；假设两者具有相同端口定义与控制信号极性，若存在反相逻辑则由 P2L Learning 结合物理库 `Polarity` 共同解析）：
-
-| Logical 信号（`LM_256X64`） | `PM_LOW`（`PM_256x32`） | `PM_HIGH`（`PM_256x32`） | 说明 |
-|---|---|---|---|
-| `A[7:0]` | `A[7:0]` | `A[7:0]` | 共享全部 8-bit 地址线 |
-| `D[31:0]` | `D[31:0]` | `-` | 低 32-bit 写数据连至 `PM_LOW` 的 `D[31:0]` |
-| `D[63:32]` | `-` | `D[31:0]` | 高 32-bit 写数据连至 `PM_HIGH` 的 `D[31:0]` |
-| `Q[31:0]` | `Q[31:0]` | `-` | `PM_LOW` 的 `Q[31:0]` 拼成低 32-bit 读出数据 |
-| `Q[63:32]` | `-` | `Q[31:0]` | `PM_HIGH` 的 `Q[31:0]` 拼成高 32-bit 读出数据 |
-| `WE` | `WE` | `WE` | 共享写使能（假设极性一致） |
-| `RE` | `RE` | `RE` | 共享读使能（与前文逻辑 Stub 声明保持一致） |
-| `CLK` | `CLK` | `CLK` | 共享测试时钟（上游由 Cluster `clk` 时钟域驱动） |
-| `WMASK`（如适用） | 低半段掩码位 | 高半段掩码位 | 按每颗物理宏的数据位宽切分 |
-
-> **注（含独立 `CE` 片选引脚的物理宏）**：`RE` 仅控制读操作，而 `CE`（Chip Enable）决定该宏是否选中并可能同时影响读写，两者语义不可直接合并。若真实物理 SRAM 带有独立 `CE` 引脚，水平拼接场景下两颗物理宏通常共享片选，垂直拼接场景下则由逻辑高位地址译码分别驱动各自 `CE`，具体端口绑定由物理库 `Port` 定义与 P2L Learning 共同提取。
-
-三种典型的物理到逻辑组合拓扑（均在 Kodali 2022 原文及 Fig. 1 核验）：
-
-- **水平拼接（位宽扩展，如 `LM_0 = PM_H + PM_L`）**：多颗同深度、窄位宽物理 SRAM 并联，共用逻辑地址与控制线，各自切分逻辑数据总线的高/低位段；**单个逻辑选通码即可同时覆盖多颗物理 SRAM**。
-- **垂直拼接（深度扩展，如 `LM_4 = PM_U + PM_D`）**：多颗物理 SRAM 串联扩大寻址深度，利用逻辑高位地址译码分别驱动各颗物理 SRAM 的片选或使能端。
-- **伪垂直堆叠（Pseudo-vertical stacking）**：单颗物理 SRAM 容量**大于**逻辑存储器地址空间时，将大物理 SRAM 切分映射至较小的逻辑 footprint（Kodali 2022 原文定义；其内部具体 TCD 字段写法仍须对照 MemoryBIST 专用手册核实）。
-
-### 3. 第三层：Physical Memory TCD / `.memlib`（真实文件原件拆解）
-
-第三层文件由 Foundry / Memory Compiler 直接交付，通常无需手写。直接拆解已下载核验的开源 TSMC 28nm ARM Physical IP 实车模型 `rf2_32x128_wm1.memlib`（358 行完整原件，`原文已核验`），可以看到 Physical 模型包含以下五个核心组成部分：
-
-1. **顶层基础与算法参数**：在 `MemoryTemplate (rf2_32x128_wm1)` 下声明 `MemoryType : SRAM;`、`LogicalPorts : 1R1W;`、`NumberOfWords : 32;`、`Algorithm : SmarchChkbvcd;`、`OperationSet : SyncWRvcd;`、`BitGrouping : 1;`、`DataOutStage : None;`、`ShadowRead / ShadowWrite : On;` 等测试特性。
-2. **逻辑地址到物理行/列地址拆分（`AddressCounter`）**：
-   ```tcl
-   // 摘自真实文件 sample_rf2_32x128_wm1.memlib 第 58-71 行（原文已核验）
-   AddressCounter {
-       Function (Address) {
-           LogicalAddressMap {
-               ColumnAddress[0] : Address[0];
-               RowAddress[3:0]  : Address[4:1];
-           }
-       }
-       Function (ColumnAddress) { CountRange [0:1]; }
-       Function (RowAddress)    { CountRange [0:15]; }
-   }
-   ```
-   算法生成器据此沿物理行、列拓扑步进寻址，保证耦合故障覆盖率不受逻辑地址重排影响。
-3. **物理拓扑与位极性反转映射（`PhysicalAddressMap` & `PhysicalDataMap`）**：`sample_rf2_32x128_wm1.memlib` 第 80–143 行实测显示，`Data[0]` 到 `Data[63]` 全部声明了反相极性（`Data[0] : NOT d[0];` .. `Data[63] : NOT d[63];`），而 `Data[64]` 到 `Data[127]` 为正相 `d[64]`..`d[127]`。借助这份映射，Checkerboard 等依赖物理相邻反相图案的算法才能在真实位单元阵列中形成正确图形。
-4. **物理引脚功能、极性与静态安全值（`Port (...)`）**：逐引脚声明 `Function`（实车包含 `Address`、`Data`、`ReadEnable`、`WriteEnable`、`GroupWriteEnable`、`Clock`、`BISTOn`、`ScanTest`、`None`）、`Direction`、`LogicalPort`、`Polarity`（`ActiveLow`/`ActiveHigh`）、`SafeValue`（如 `EMAA[2:0]`、`RET1N`、`COLLDISN` 在测试期钳位的安全电平），以及自带测试复接逻辑时的 `EmbeddedTestLogic { TestInput; TestOutput; }`。
-5. **修复资源与自定义读写节拍**：v2023.4 手册（pp. 4585–4586，`原文已核验`）明确证实可修复存储器库内包含 **`RedundancyAnalysis/SpareElement`** 以及 **`RowSegment`** / **`ColumnSegment`** wrapper，供工具在 `repair_analysis_present : auto` 时生成 BIRA/BISR 硬件；对于非标准异步读出或特殊多周期 SRAM，检索摘要显示可在自定义 `OperationSet` 中用 `StrobeDataOut` 标定输出采样拍（该关键字原文细节待 MemoryBIST 手册核实）。
+**Shared Bus Learning 已知官方限制（v2023.1 p. 350）**：
+- **暂不支持包含多端口存储器的 Memory Cluster**；
+- 多实例同名 Cluster 若内部存储实例名依赖 Cluster 实例名，需手工在 TCD 中做 `MemoryInstanceName` 的 `%variable%` 参数化；
+- 逻辑层校验要求每个选通码仅激活唯一一颗逻辑存储器（通用 RAM）。
 
 ---
 
-## 四、跨文件边界、控制器联动与高频排错
+## 三、`DftSpecification`、`PatternsSpecification` 与高阶工程专题
 
-### 1. 划清 TCD 库属性与 `DftSpecification` 控制器选项（v2023.4 `官方原文`）
-
-*Tessent™ Shell Reference Manual, v2023.4*（pp. 4584–4586）完整定义了 Shared Bus 在 `DftSpecification` 中的 `MemoryCluster` 控制器配置块。把 TCD 里的硬件描述属性与 `DftSpecification` 里的硬件生成开关放在一起对比，边界一目了然：
+### 1. `DftSpecification` 与 `memory_access_level` 联动（`官方原文` v2023.4 pp. 4584–4586 & v2023.1 pp. 351–359）
 
 ```tcl
-// [官方原文 + 中文注释] 语法骨架与属性枚举逐项对照 Tessent Shell Reference Manual v2023.4 pp. 4584-4586；
-// 行尾中文说明为作者补充注释，未在实机运行验证。
+// [官方原文 + 中文注释] 语法与属性逐字对齐 Tessent Shell Reference Manual v2023.4 pp.4584-4586；
+// 中文注释为作者补充，未经过实机运行验证。
 DftSpecification(module_name, id) {
-    MemoryBist {
-        Controller(id) {
-            // 注意：Controller 内 MemoryCluster 与 Step wrapper 互斥
-            MemoryCluster(cluster_id) {
-                instance_name               : instance_name ;
-                memory_cluster_library_name : library_name ;        // 仅无插入生成控制器时需要
-                pipeline_cluster_inputs     : on | off ;            // 在控制器到集群输入路径新插 1 级打拍
-                pipeline_cluster_outputs    : on | off ;            // 在集群回读到控制器输出路径新插 1 级打拍
-                memory_access_level         : auto | logical | physical ;
-                repair_analysis_present     : auto | off ;
-                max_repair_group_size       : unlimited | {int[kilobits | megabits]} ;
-                repair_group_scope          : logical_memory | physical_memory | controller ;
-                repair_sharing              : on | off ;
-            }
-        }
+  MemoryBist {
+    Controller(id) {
+      // Controller 内 MemoryCluster 与 Step wrapper 互斥
+      MemoryCluster(cluster_id) {
+        instance_name               : instance_name ;
+        memory_cluster_library_name : library_name ;        // 仅无插入生成控制器时需要
+        pipeline_cluster_inputs     : on | off ;            // 在控制器到集群输入路径新插 1 级打拍
+        pipeline_cluster_outputs    : on | off ;            // 在集群回读到控制器输出路径新插 1 级打拍
+        memory_access_level         : auto | logical | physical ;
+        repair_analysis_present     : auto | off ;
+        max_repair_group_size       : unlimited | {int[kilobits | megabits]} ;
+        repair_group_scope          : logical_memory | physical_memory | controller ;
+        repair_sharing              : on | off ;
+      }
     }
+  }
 }
 ```
 
-其中 `memory_access_level` 直接决定控制器如何消费 Logical Memory TCD 里的三个关键 wrapper（v2023.4 p. 4585 原文机制）：
+- **`logical`**：控制器按逻辑视图工作，底层物理组合无关，整颗逻辑存储器单步测完；注意：若设为 `logical` 且底层物理 TCD 含 `RedundancyAnalysis` 而逻辑 TCD 未定义，工具会直接报错（v2023.1 p. 351）。
+- **`physical`**：控制器按物理存储器粒度工作，为每颗物理 SRAM 生成虚拟存储器与 Memory BIST 接口（若同规格物理存储器不并发测试，工具仍可复用接口逻辑省面积），并忽略 Logical TCD 里的 `RedundancyAnalysis`。**注意：每颗物理存储器并不必然独占一个 Controller Step**。Step 数量由访问码分组决定：在 `MemoryGroupAddressDecoding` 中共享同一物理访问码的水平拼接物理 RAM 会归入**同一个 Step 并发测试**（v2023.1 pp. 326, 352–353）。以本文 2×2 拼接案例（4 颗 `SYNC_1RW_16x4`）为例：
 
-- **`logical`**：忽略底层物理拼接细节，整块逻辑存储器在单次算法遍历中一并测试，诊断与修复均按逻辑地址空间与逻辑 I/O 上报，适合在逻辑存储器内共享修复资源。
-- **`physical`**：控制器按物理存储器粒度工作，为每颗物理 SRAM 生成独立虚拟存储器、独立 Memory BIST Interface，并依据 **Logical Memory TCD 中 `MemoryGroupAddressDecoding` 定义的物理访问码** 分配独立 Controller Step；此时若 Logical TCD 中写有 `RedundancyAnalysis`，工具会将其忽略（改用物理层信息）。
-- **`auto`**：逐颗逻辑存储器自动决策。**仅当同时满足两个条件时转为 `physical`**：(1) Logical Memory TCD 中至少存在一个 `PhysicalToLogicalMapping` wrapper；(2) Logical Memory TCD 中**不存在** `RedundancyAnalysis` wrapper。否则回退为 `logical` 视图。
+  | Controller Step | 逻辑高位 `A[4]`（物理访问码） | 同一步并发测试的物理 SRAM |
+  |---|---|---|
+  | Step 0 | `1'b0` | `MSB_lower`、`LSB_lower` |
+  | Step 1 | `1'b1` | `MSB_upper`、`LSB_upper` |
 
-| 易混淆项 | 所在位置与格式 | 物理含义 | 常见误区 |
+  也就是说，**Virtual Memory 数量**、**Memory BIST Interface 数量**与 **Controller Step 数量**三者并不必然相等：本例 4 颗物理 SRAM 对应 4 个虚拟存储视图，但在物理访问码分组下只需 2 个 Controller Step。
+- **`auto`（Tessent Shell 默认值；旧 LogicVision 默认等效于 `logical`）**：当且仅当 Logical TCD 至少有 1 个 `PhysicalToLogicalMapping` 且**没有** `RedundancyAnalysis` 时转为 `physical`，否则回退为 `logical`。
+
+在 `create_dft_specification` 之后执行 `report_memory_cluster_configuration` 可直接查看展开后的所有 Step、访问级别、逻辑/物理访问码与实例 ID；在 `PatternsSpecification` 中，工具会自动为含 `InterfaceReset`/`BistOn` 的集群生成 `initialize_memory_cluster` iProc（位于 `tsdb_outdir/instruments/..._shared_bus_glue_logic.pdl`）并通过 `iCall` 调用，并支持用 `freeze_step` 单测指定 Step 以及用 `MemoryClusterOptions/configuration_data(I1)` 覆盖默认配置码（v2023.1 pp. 353–359）。
+
+### 2. BIRA/BISR 路径拼接与 `MemoryInstanceName` 参数化（`官方原文` v2023.1 pp. 360–370）
+
+Shared Bus 开启修复时，BIRA 位于 Cluster 外的控制器内，每颗可修复物理 SRAM 会生成**两套 BISR 寄存器**（一套紧贴外部虚拟存储器捕获 BIRA 熔丝数据，一套位于 Cluster 内部物理 SRAM 旁驱动修复端，通过 BISR 链轮转同步，p. 360）。此时工具必须精确定位物理实例路径：
+
+- **默认相对路径拼接**：完整路径 = `Cluster 实例路径` + `LogicalMemoryToInterfaceMapping/MemoryInstanceName` + `PhysicalToLogicalMapping/MemoryInstanceName`（pp. 363–364）。
+- **Cluster 外部逻辑存储器**：可用 `../LM_3_inst` 向上回溯，或使用 Table 6-1 内置变量（一旦使用 `%...%` 变量，就不再自动拼接 Cluster 路径，需写全路径）：`%TOP%`、`%CLUSTER_PARENT%`、`%CLUSTER_LEAF%`、`%CLUSTER_PARENT#%`、`%CLUSTER_PARENT#_LEAF%`、`%CLUSTER_INSTANCE%`、`%LM_ID%`（pp. 365–366）。
+- **免 uniquify 的 Tcl `string map` 技巧（pp. 366–370）**：当多个逻辑存储器（如 `LM_0`/`LM_1`）或 `generate` 循环复用同一 `LM_TEMPLATE` 但物理层次不同，可在 TCD 中直接写：
+  ```tcl
+  // [官方原文] 摘自 Tessent MemoryBIST User's Manual v2023.1 p.370
+  MemoryInstanceName : "[string map {LM_0 p0 LM_1 p1} {hier0_inst/hier0_%LM_ID%_inst/mem0_inst}]";
+  ```
+
+### 3. 单 Cluster 多共享总线接口并行测试改造（`官方原文` v2023.1 pp. 371–373）
+
+单个 `MemoryCluster` 下若声明多个 `MemoryBistInterface`，Tessent 只分配 1 个 MBIST Controller 并**串行**测试各接口。若需并行测试接口 1 与接口 2，官方标准做法是在接口 2 外新建一个纯穿通（feed-through）模块 `clusterB`，将原 Cluster TCD 拆为 `clusterA`（仅保留 `sb1`）和 `clusterB`（仅保留 `sb2`），使工具为两个模块各配 1 个独立控制器；若涉及修复，在 `clusterB` 中用 `MemoryInstanceName : %CLUSTER_PARENT%/cluster_a_inst/LM_3_inst;` 跨回原集群定位物理宏。
+
+---
+
+## 四、高频工程边界、实战对照与排错
+
+### 1. 划清 `PipelineDepth`、`pipeline_cluster_*` 与 `strobe_data_out`
+
+| 关键字 | 所在文件 / 位置 | 物理含义（`官方原文`） | 常见误区 |
 |---|---|---|---|
-| `PipelineDepth` | **Memory Cluster TCD**（`LogicalMemoryToInterfaceMapping` 内） | **描述既有硬件**：声明 Cluster RTL 内部从共享总线到该逻辑 RAM 已存在的流水线级数 $P$ | 误以为设置它就会让工具往 RTL 内部插寄存器 |
-| `pipeline_cluster_inputs` / `pipeline_cluster_outputs` | **`DftSpecification/MemoryBist/Controller/MemoryCluster`**（v2023.4 p. 4584–4585；旧 `.etplan` 对应 CamelCase 历史写法） | **新插硬件开关**：设为 `on` 时，工具在控制器与共享总线接口外侧之间自动各插 1 级打拍寄存器帮助时序收敛 | 漏开导致边界组合路径过长、高频时序违例 |
-| `StrobeDataOut` | `OperationSet` 读写波形定义（检索摘要线索） | 指定单次读操作中比较器采样数据的节拍 | 把外部流水线拍数 $P$ 与 RAM 自身操作拍数 $C$ 混在一起硬改底层物理模型 |
+| `PipelineDepth` | Cluster TCD `LogicalMemoryToInterfaceMapping`（默认 `0`；**覆盖**逻辑/物理库同名值，v2023.1 p. 524） | **描述既有硬件**：声明集群内部围绕该逻辑存储器的全部输入+输出流水线寄存器总级数 $P$（不含同步 RAM 自身 1 拍延迟） | 误以为设了它工具会往 RTL 插寄存器，或把总读延迟 $T$ 直接填成 $P$ |
+| `pipeline_cluster_inputs` / `pipeline_cluster_outputs` | `DftSpecification/MemoryBist/Controller/MemoryCluster`（v2023.4 pp. 4584–4585） | **新插硬件开关**：设为 `on` 时在控制器与共享总线接口之间新插 1 级打拍寄存器辅助时序收敛 | 漏开导致边界组合路径过长、高频时序违例 |
+| `strobe_data_out` | `MemoryOperationsSpecification/OperationSet`（`Cycle` 或 `SignalPipelineStages`，v2023.1 pp. 617, 624） | 规定单次读操作中比较器采样输出数据的时钟周期或延迟拍数 | 把外部集群流水线 $P$ 混改到底层 `OperationSet` |
 
-### 2. 总线位宽拆分与周期公式（香山南湖 14nm 实战核验）
+### 2. 香山南湖 14nm 实战对照（`原文已核验` + `工程推导`边界）
 
-《香山处理器南湖--DFT设计范例》（https://www.icviews.cn/semiCommunity/postDetail/5437 ，第 3.4.2–3.4.3 节，`原文与配图已核验`）提供了两项直接影响 Shared Bus TCD 规划的真实工程约束：
+《香山处理器南湖--DFT设计范例》（https://www.icviews.cn/semiCommunity/postDetail/5437 ，第 3.4 节）提供了两项真实高频核参考：
 
-1. **严格区分流水线级数 $P$ 与总读延迟 $T$**：南湖 L3 DataRAM 工作在二分频门控时钟下，读使能与读回有效数据之间的总周期遵循：
+1. **严格区分流水线级数 $P$ 与总读延迟 $T$**：南湖 L3 DataRAM 工作在二分频门控下，总读延迟满足：
    $$\text{Read Total Cycles } (T) = \text{Pipeline Depth Cycles } (P) + \text{Setup Cycles } (S) + \text{RAM Cycles Per Operation } (C)$$
-   原配图示例给出了一条前向 2 拍流水线 + 回向 2 拍流水线（即 $P = 4$）、1 拍可选 Setup（$S = 1$）与 3 拍多周期 RAM 读操作（$C = 3$）的完整路径，总读延迟 $T = 8$。**核对 `PipelineDepth` 时必须只对照流水线级数 $P$（4 拍），核对 `OperationSet` / RAM 周期配置时则单独对照 $S + C$（4 拍），不可把总延迟 $T = 8$ 直接填进 `PipelineDepth`。**
-2. **超宽存储器的硬件分片选通（`工程推导`边界说明）**：为控制面积，南湖将 `mbist_data` 宽度上限限制为 256-bit；对于 1380-bit 的超宽 `PTW_L3_RAM`，硬件通过 `mbist_selectOH` 独热选通信号分片访问不同数组段，并在 `sram_array` 中用 `mbist_selectOH`（复用为 `~dft_ram_hold`）与门钳位写使能/片选。该设计需要通过多次选通完成超宽存储器的分片访问；具体在 TCD 中建模为多个 Logical Memory，还是采用其他映射方式，由于公开资料未展示对应生成的 TCD 文件，需结合实际生成的 TCD 确认。
+   原配图示例中前向 2 拍 + 回向 2 拍（$P = 4$）、1 拍可选 Setup（$S = 1$）、3 拍多周期 RAM 读出（$C = 3$），合计 $T = 8$。核对 Cluster TCD 的 `PipelineDepth` 时只对照 $P$（4 拍），核对 `OperationSet` / RAM 周期则单独对照 $S + C$（4 拍）。
+2. **超宽存储器的硬件分片选通（`工程推导`边界说明）**：南湖将 `mbist_data` 宽度上限控制在 256-bit，面对 1380-bit `PTW_L3_RAM` 时，硬件通过 `mbist_selectOH`（复用为 `~dft_ram_hold`）独热选通信号分片访问不同数组段。该设计需通过多次选通完成超宽存储器的分片访问；具体在 TCD 中建模为多个 Logical Memory 还是其他映射方式，需结合实际生成的 TCD 确认。
 
-### 3. 三项库校验排错清单（修正版）
+### 3. 三项库校验排错清单与综合优化建议
 
-对照 *Tessent™ Shell Reference Manual, v2023.4*（p. 2864）与 Kodali 2022 的三项校验目标，排查失败时应分层次定位：
-
-| 校验项（v2023.4 p. 2864 原文） | 多层排查路径与根因定位 |
+| 校验项（v2023.1 p. 342 & v2023.4 p. 2864 `官方原文`） | 分层排查与修正路径 |
 |---|---|
-| **1. 无存储器遗漏 MBIST 覆盖** | 水平拼接下**单个逻辑选通码即可同时选中多颗物理 SRAM**，遗漏不能简单归因于缺少选通码。排查需依次核对四层：(a) **逻辑目标译码**：对应逻辑存储器是否分配有效选通码；(b) **P2L 映射**：`PhysicalToLogicalMapping` 是否漏列拼接后的某颗物理实例；(c) **物理片选/写使能门控与 `SafeValue`**：MBIST 模式下静态控制信号或与门钳位是否意外屏蔽该物理 RAM；(d) **数据通路连通性**：读写数据切片路径是否存在高阻/常量阻断或未初始化寄存器 X 态（可尝试 `-effort_level high`）。 |
-| **2. `LogicalMemoryToInterfaceMapping` 与 `PhysicalToLogicalMapping` 连通一致** | 核对 Cluster TCD 中逻辑端口到共享总线的引脚映射，以及 Logical TCD 中各物理宏的数据高位/低位切片与地址位宽是否与 RTL 实际连线吻合；综合后注意端口名 bit-blast 映射规则。 |
-| **3. 逻辑存储器 `PipelineDepth` 准确** | 将总读延迟 $T = P + S + C$ 拆开分别核对：对照 RTL 追踪从 Shared Bus Interface 到逻辑 RAM 再回到接口的**纯流水线寄存器总拍数 $P$** 来修正 `PipelineDepth`；若时序偏差来自时钟分频门控或 RAM 自身多周期读出，则检查 $S$ 与 `OperationSet` 中的 $C$，不要把 $T$ 误填为 $P$。 |
+| **1. 无存储器遗漏 MBIST 覆盖** | 水平拼接下单个逻辑选通码可同时选中多颗物理 SRAM，排查应分四层：(a) Cluster `MemoryGroupAddressDecoding` 是否覆盖全部逻辑目标；(b) Logical `PhysicalToLogicalMapping` 是否漏列某颗物理实例；(c) 物理片选/写使能门控、初始化序列（`BistOn`/`InterfaceReset`）或 `SafeValue` 是否阻断通路；(d) 存在未初始化寄存器 X 态时检查 MBIST ack（Tessent Visualizer 追踪）或改用 `-effort_level high`。 |
+| **2. `LogicalMemoryToInterfaceMapping` 与 `PhysicalToLogicalMapping` 连通一致** | 官方校验覆盖 6 条路径：`DataInput`、`DataOutput`、`Address`、`ReadAddress`、`WriteAddress`、`GroupWriteEnable`（v2023.1 p. 342）。逐一核对位宽切片索引与高低位对应，避免把 `Address[x:y]` 译码位重复写进 `PinMappings`。 |
+| **3. 逻辑存储器 `PipelineDepth` 准确** | 仅追踪 Cluster 内部前向+回向纯流水线级数 $P$ 填入 `PipelineDepth`，与 RAM 自身读写周期 $S + C$ 分开核对。 |
 
-### 4. Shared Bus 综合面积优化建议（v2021.3 `官方原文`）
+**Shared Bus 综合面积优化建议（v2021.3 *Tessent Shell User's Manual* pp. 723, 761, 763 `官方原文`）**：Tessent 将共享总线硬件封装在 `*_tessent_mbist_*_shared_bus_assembly` 中（原文：*"you can save significant area by ungrouping their content, with the exception of the MemoryBIST controller"*）；综合阶段应**保留 `*_tessent_mbist_*_controller*` 层级**，并结合面积、时序与综合约束考虑对 Assembly 内其余子模块执行 `ungroup`。
 
-*Tessent™ Shell User's Manual, v2021.3*（pp. 723, 761, 763）给出了一项可选的综合面积优化建议（原文：*"you can save significant area by ungrouping their content, with the exception of the MemoryBIST controller"*）：Tessent 生成的共享总线硬件封装在 `*_tessent_mbist_*_shared_bus_assembly` 模块内；综合阶段应**保留 `*_tessent_mbist_*_controller*` 层级**，并根据项目的面积、时序及综合约束，考虑对 Assembly 内部的其余逻辑（如 Virtual Memory 与 Glue Logic）执行 `ungroup` 以跨边界化简冗余多路复用器。
-
-### 5. 本地有 License 环境下的官方联机查询与配置检查命令（v2023.4 原文核验）
-
-根据 *Tessent™ Shell Reference Manual, v2023.4*（pp. 1372, 1575, 1821, 2067, 3202, 3205），在本地已安装 Tessent 的环境中，应使用以下经手册验证的准确命令查询语法与检查加载后的 TCD 对象：
+### 4. 本地 Tessent Shell 联机语法与配置检查命令（`官方原文` v2023.1 pp. 445, 516 & v2023.4 pp. 1372, 1575, 2067, 3202）
 
 ```tcl
-# 1. 查阅官方手册中的命令完整说明（v2023.4 p.1372：用 -manual，不支持 -verbose）
-#    不带命令名执行 help -manual 可直接打开 Tessent 文档系统查阅 MemoryBIST User's Manual
+# [官方原文] 在本地有 License 的 Tessent Shell 中直接查询当前版本完整语法与已加载对象
+
+# 1. 直接打印当前版本支持的完整 TCD 语法树（无需翻书猜关键字，v2023.1 pp.445, 516）
+report_config_syntax Core/MemoryCluster
+report_config_syntax Core/Memory
+
+# 2. 查阅命令官方手册页（v2023.4 p.1372：用 -manual，不支持 -verbose）
 help set_memory_cluster_library_generation_options -manual
 help set_memory_cluster_validation_options -manual
-help -manual
 
-# 2. 检视内存中已加载的 Core/MemoryCluster 或 Core/Memory TCD 结构（v2023.4 p.1575, p.1821）
-#    注：report_config_data 需指定 config_object，仅用于在 transcript 查看或用 > 重定向，
-#    且读入单颗物理 .memlib 只能查看物理模型，无法借此凭空生成 Shared Bus Cluster 模板
+# 3. 检视内存中已加载的 Cluster / Logical / Physical TCD 内容（v2023.4 p.1575, v2023.1 p.516）
 report_config_data Core(<module_name>) -partition tcd -level 1
 report_config_data Core(<module_name>)/MemoryCluster -partition tcd
+report_config_data Core(<module_name>)/Memory -partition tcd
 
-# 3. 检查解析后的 Memory Cluster 配置与各 Step 访问粒度（v2023.4 p.2067）
-report_memory_cluster_configuration \
-    -tcd_memory_cluster_name <cluster_module_name> \
-    -memory_access_level auto
+# 4. 查看解析后的 Shared Bus 各 Step 展开表（伪垂直堆叠须在 check_design_rules 后运行，v2023.1 p.334）
+report_memory_cluster_configuration -tcd_memory_cluster_name <cluster_module_name> -memory_access_level auto
 
-# 4. 将内存中已加载的特定配置 wrapper 导出为文件（v2023.4 p.3202）
-#    注：write_core_description（p.3205）仅用于 Scan/ATPG Pattern Retargeting，不用于导出 Shared Bus 模板
+# 5. 将内存中已加载的指定配置 wrapper 导出为文件（v2023.4 p.3202）
 write_config_data exported_cluster.tcd -wrappers Core(<module_name>) -specify_all -replace
 ```
 
@@ -448,15 +636,13 @@ write_config_data exported_cluster.tcd -wrappers Core(<module_name>) -specify_al
 
 ## 五、参考信源与核验分级总表
 
-| 编号 | 信源名称与路径 / 直达 URL | 访问状态 | 核验等级 |
+| 编号 | 信源名称与路径 / 直达 URL | 核验范围 | 核验等级 |
 |---|---|---|---|
-| 1 | **Siemens EDA *Tessent™ Shell Reference Manual, v2023.4***（本地 5,414 页完整手册：`C:\Users\BES\.codex\skills\qa_atpg\references\tshell_ref.pdf`） | 本地完整 PDF 直接读取核验（pp. 524, 1372, 1575, 1821, 1837, 2067–2068, 2578–2579, 2861–2866, 3202, 3205, 4570–4574, 4584–4586, 5073） | **原文已核验（核心权威一手依据）** |
-| 2 | **Siemens EDA *Tessent™ Shell User's Manual, v2021.3***<br>https://www.lirmm.fr/~virazel/COURS/M2%20-%20HAE926E/Labs/tshell_user.pdf | 本地完整 806 页 PDF 直接读取核验（pp. 71, 89–92, 118, 148, 231, 235–236, 279, 521, 723, 761, 763） | **原文已核验** |
-| 3 | **Harshitha Kodali (Siemens EDA)**, *Automate Memory Test Through A Shared Bus Interface*, SemiEngineering (2022-04-12)<br>https://semiengineering.com/automate-memory-test-through-a-shared-bus-interface/ | HTTP 200 全文 HTML + 4 张原图 | **原文已核验** |
-| 4 | **Prashant Seetharaman (Siemens EDA)**, *Memory Built-In Self-Test (MBIST): Advanced Techniques for SoC Design and Verification*, ASP-DAC 2025 Tutorial<br>https://www.aspdac.com/aspdac2025/archive/pdf/T3-1.pdf | HTTP 200 完整 57 页 PDF | **原文已核验** |
-| 5 | **Saarland University `project-vortex-swish` 开源 TSMC 28nm ARM Memory Model (`rf2_32x128_wm1.memlib`)**<br>https://gitlab.cs.uni-saarland.de/os/swish-24ws/project-vortex-swish/-/raw/edf492a55f05edd4ee38a63e42257c44a65420db/hw/models/memory/cln28hpc/rf2_32x128_wm1/rf2_32x128_wm1.memlib | HTTP 200 完整 358 行实车源码 | **原文已核验** |
-| 6 | **半导圈 / 知乎《香山处理器南湖--DFT设计范例》（第 3.3–3.4 节）**<br>https://www.icviews.cn/semiCommunity/postDetail/5437<br>https://zhuanlan.zhihu.com/p/591264508 | HTTP 200 全文 + 关键电路图直接读图核验 | **原文已核验** |
-| 7 | **网易订阅 / EETOP《从memory interface到mbist SharedBus》**<br>https://www.163.com/dy/article/K95MCDAE0531PW97.html | HTTP 200 全文（第 3 节主要译自 Kodali 2022 并补充流程概述） | **原文已核验（二次转述，关键命令均已以 v2023.4 手册覆盖校验）** |
-| 8 | **OpenXiangShan 官方文档 *DFT / Shared-bus Design***<br>https://docs.xiangshan.cc/zh-cn/latest/integration/dft/ | HTTP 200 全文 | **原文已核验** |
-| 9 | **Siemens Support Center AppNote MG576062** & **Tessent MemoryBIST User's Manual for use With Tessent Shell**<br>https://support.sw.siemens.com/en-US/knowledge-base/MG576062 | 商业账号登录墙；仅获公开检索摘要 | **仅检索摘要（未读原文，后续补齐真实 TCD 语法样本的首要目标）** |
-| 10 | **Scribd 文档镜像 & CSDN 工程笔记**<br>https://www.scribd.com/document/355278009/Tessent-AppNote-Memory-Shared-BUS<br>https://blog.csdn.net/Tranquil_ovo/article/details/142338176 | HTTP 403 / 521 WAF / VIP 截断 | **仅检索摘要（未读原文，不作孤证）** |
+| 1 | **Siemens EDA *Tessent™ MemoryBIST User's Manual For Use With Tessent Shell, v2023.1***（本地：`d:\context_infrastructure_learned\adhoc_jobs\userguide\tshell_mbist_user.pda`，894 页） | Chapter 6 (pp. 319–374)、Appendix A (pp. 445–452, 516–536)、Appendix B (pp. 615–624) | **官方原文（核心权威一手依据）** |
+| 2 | **Siemens EDA *Tessent™ Shell Reference Manual, v2023.4***（本地：`C:\Users\BES\.codex\skills\qa_atpg\references\tshell_ref.pdf`，5,414 页） | pp. 524, 1372, 1575, 1821, 2067–2068, 2578–2579, 2861–2866, 3202, 3205, 4570–4574, 4584–4586, 5073 | **官方原文（核心权威一手依据）** |
+| 3 | **Siemens EDA *Tessent™ Shell User's Manual, v2021.3***<br>https://www.lirmm.fr/~virazel/COURS/M2%20-%20HAE926E/Labs/tshell_user.pdf | pp. 89–92, 118, 148, 231, 521, 723, 761, 763 | **官方原文** |
+| 4 | **Harshitha Kodali (Siemens EDA)**, *Automate Memory Test Through A Shared Bus Interface*, SemiEngineering (2022-04-12)<br>https://semiengineering.com/automate-memory-test-through-a-shared-bus-interface/ | 全文 + Figs 1–4 | **原文已核验** |
+| 5 | **Prashant Seetharaman (Siemens EDA)**, *Memory Built-In Self-Test (MBIST): Advanced Techniques for SoC Design and Verification*, ASP-DAC 2025 Tutorial<br>https://www.aspdac.com/aspdac2025/archive/pdf/T3-1.pdf | 完整 57 页 PDF（Slides 21, 34–35） | **原文已核验** |
+| 6 | **Saarland University `project-vortex-swish` 开源 TSMC 28nm ARM `.memlib`** (`rf2_32x128_wm1.memlib`)<br>https://gitlab.cs.uni-saarland.de/os/swish-24ws/project-vortex-swish/-/raw/edf492a55f05edd4ee38a63e42257c44a65420db/hw/models/memory/cln28hpc/rf2_32x128_wm1/rf2_32x128_wm1.memlib | 完整 358 行实车源码 | **原文已核验** |
+| 7 | **半导圈 / 知乎《香山处理器南湖--DFT设计范例》（第 3.3–3.4 节）**<br>https://www.icviews.cn/semiCommunity/postDetail/5437<br>https://zhuanlan.zhihu.com/p/591264508 | 全文 + 关键电路图直接读图核验 | **原文已核验** |
+| 8 | **OpenXiangShan 官方文档 *DFT / Shared-bus Design***<br>https://docs.xiangshan.cc/zh-cn/latest/integration/dft/ | 全文 | **原文已核验** |

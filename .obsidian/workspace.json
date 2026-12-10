@@ -1,0 +1,197 @@
+{
+  "main": {
+    "id": "b63dd47a6aaa61f9",
+    "type": "split",
+    "children": [
+      {
+        "id": "e073e0bc61110551",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "5af1a0fcb03b996b",
+            "type": "leaf",
+            "state": {
+              "type": "markdown",
+              "state": {
+                "file": "contexts/survey_sessions/tessent_shared_bus_tcd_survey_20261209.md",
+                "mode": "preview",
+                "source": false
+              },
+              "icon": "lucide-file",
+              "title": "tessent_shared_bus_tcd_survey_20261209"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "vertical"
+  },
+  "left": {
+    "id": "9ff8393867905bd6",
+    "type": "split",
+    "children": [
+      {
+        "id": "100cf15accb363b8",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "5403918354ff2cfa",
+            "type": "leaf",
+            "state": {
+              "type": "file-explorer",
+              "state": {
+                "sortOrder": "alphabetical",
+                "autoReveal": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-folder-closed",
+              "title": "文件列表"
+            }
+          },
+          {
+            "id": "f7fc31f8f4c212cf",
+            "type": "leaf",
+            "state": {
+              "type": "search",
+              "state": {
+                "query": "",
+                "matchingCase": false,
+                "explainSearch": false,
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical"
+              },
+              "icon": "lucide-search",
+              "title": "搜索"
+            }
+          },
+          {
+            "id": "a1d8e7083194e042",
+            "type": "leaf",
+            "state": {
+              "type": "bookmarks",
+              "state": {
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-bookmark",
+              "title": "书签"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300
+  },
+  "right": {
+    "id": "6cb0f19eeab2a0a3",
+    "type": "split",
+    "children": [
+      {
+        "id": "00f05d1bd5121185",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "d2692047d8e8f2af",
+            "type": "leaf",
+            "state": {
+              "type": "backlink",
+              "state": {
+                "file": "contexts/survey_sessions/tessent_shared_bus_tcd_survey_20261209.md",
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical",
+                "showSearch": false,
+                "searchQuery": "",
+                "backlinkCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-coming-in",
+              "title": "反向链接"
+            }
+          },
+          {
+            "id": "d9c66f9a31323c9b",
+            "type": "leaf",
+            "state": {
+              "type": "outgoing-link",
+              "state": {
+                "file": "contexts/survey_sessions/tessent_shared_bus_tcd_survey_20261209.md",
+                "linksCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-going-out",
+              "title": "出链"
+            }
+          },
+          {
+            "id": "249c868f56ff64dd",
+            "type": "leaf",
+            "state": {
+              "type": "tag",
+              "state": {
+                "sortOrder": "frequency",
+                "useHierarchy": true,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-tags",
+              "title": "标签"
+            }
+          },
+          {
+            "id": "b0a4edc8467958b6",
+            "type": "leaf",
+            "state": {
+              "type": "all-properties",
+              "state": {
+                "sortOrder": "frequency",
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-archive",
+              "title": "添加笔记属性"
+            }
+          },
+          {
+            "id": "5ffc796f4a27349b",
+            "type": "leaf",
+            "state": {
+              "type": "outline",
+              "state": {
+                "file": "contexts/survey_sessions/tessent_shared_bus_tcd_survey_20261209.md",
+                "followCursor": true,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-list",
+              "title": "大纲"
+            }
+          }
+        ],
+        "currentTab": 4
+      }
+    ],
+    "direction": "horizontal",
+    "width": 244.354736328125
+  },
+  "left-ribbon": {
+    "hiddenItems": {
+      "switcher:打开快速切换": false,
+      "graph:查看关系图谱": false,
+      "canvas:新建白板": false,
+      "daily-notes:打开/创建今天的日记": false,
+      "templates:插入模板": false,
+      "command-palette:打开命令面板": false,
+      "bases:新建数据库": false
+    }
+  },
+  "active": "5af1a0fcb03b996b",
+  "lastOpenFiles": [
+    "contexts/survey_sessions/tessent_shared_bus_article.md",
+    "contexts/survey_sessions/tessent_shared_bus_tcd_survey_20261209.md",
+    "contexts/thought_review/tessent_shared_bus_tcd_retrospective_20261210.md"
+  ]
+}

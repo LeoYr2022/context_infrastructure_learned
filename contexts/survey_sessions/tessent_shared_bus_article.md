@@ -50,43 +50,50 @@ Shared Bus 架构的核心难点在于逻辑存储器与底层物理 SRAM 的对
 
 ### 2. 数据通路结构化示意图与跨资料补全说明
 
+#### 图 2-1：前向写数据与选通通路（Tessent Wrapper → Cluster）
+
 ```mermaid
-flowchart LR
-    subgraph Wrapper["Shared Bus Assembly / Wrapper Module (Tessent 插入)"]
-        CTRL["MBIST Controller\n(FSM / TPG / 地址与数据生成 / BIRA)"]
-        RDMUX["Read-back Mux\n(Multiplexing Logic)*"]
-        MI0["Memory Interface 0\n(Step 0)"]
-        MIk["Memory Interface k\n(Step k)"]
-        VM0["Virtual Memory 0\n(Mem Logic / 纯连线模拟)"]
-        VMk["Virtual Memory k\n(Mem Logic / 纯连线模拟)"]
-        FWMUX["Glue Logic / Forward Mux\n(Multiplexing Logic)"]
+%%{init: {"themeVariables": {"fontSize": "18px"}, "flowchart": {"nodeSpacing": 60, "rankSpacing": 68, "padding": 20}}}%%
+flowchart TB
+    C1["MBIST Controller (FSM / TPG)"]
+    M1["Memory Interface 0..k"]
+    V1["Virtual Memory 0..k (Mem Logic)"]
+    G1["Glue Logic / Forward Mux"]
+    SBI1["Shared Bus Interface (SB1 / SB2)"]
+    P1["Functional Logic & Pipeline*"]
+    LM1["LM_0 / LM_2 (Physical Memories)"]
 
-        CTRL -- "写数据/地址/步进控制 (原文Fig.2)" --> MI0
-        CTRL -- "写数据/地址/步进控制 (原文Fig.2)" --> MIk
-        CTRL -- "直连选通控制 (原文Fig.2 & Slide 35)" --> FWMUX
-        MI0 --> VM0 --> FWMUX
-        MIk --> VMk --> FWMUX
-        RDMUX -- "串行回读数据流*" --> CTRL
-        MI0 -. "回读返回*" .-> RDMUX
-        MIk -. "回读返回*" .-> RDMUX
-        VM0 -. "返回路径*" .-> MI0
-        VMk -. "返回路径*" .-> MIk
-    end
-
-    subgraph Cluster["IP / Memory Cluster (功能RTL边界)"]
-        SBI["Shared Bus Interface\n(SB1 / SB2 接口)"]
-        PIPE["Functional Logic / Pipeline\n(功能总线与流水线级)*"]
-        LM0["LM_0 (PM_H / PM_L)"]
-        LM2["LM_2 (PM_HU / PM_LU / PM_HD / PM_LD)"]
-        SBI <--> PIPE
-        PIPE <--> LM0
-        PIPE <--> LM2
-    end
-
-    FWMUX -- "前向测试激励" --> SBI
-    SBI -. "读出响应返回*" .-> VM0
-    SBI -. "读出响应返回*" .-> VMk
+    C1 -->|"1. 写数据与地址"| M1
+    M1 -->|"2. 虚拟存储端口"| V1
+    V1 -->|"3. 汇聚前向激励"| G1
+    C1 -->|"直连选通控制"| G1
+    G1 -->|"4. 跨入 Cluster 共享总线"| SBI1
+    SBI1 -->|"功能总线复用"| P1
+    P1 -->|"寻址与写入"| LM1
 ```
+
+#### 图 2-2：读出响应回传与比较通路*（Cluster → Comparator）
+
+```mermaid
+%%{init: {"themeVariables": {"fontSize": "18px"}, "flowchart": {"nodeSpacing": 60, "rankSpacing": 68, "padding": 20}}}%%
+flowchart TB
+    LM2["LM_0 / LM_2 (Physical Memories)"]
+    P2["Functional Logic & Pipeline*"]
+    SBI2["Shared Bus Interface (SB1 / SB2)"]
+    V2["Virtual Memory 0..k (Mem Logic)"]
+    M2["Memory Interface 0..k"]
+    R2["Read-back Mux*"]
+    C2["MBIST Controller (Comparator / BIRA)"]
+
+    LM2 -.->|"5. 读出存储数据"| P2
+    P2 -.->|"经功能流水线"| SBI2
+    SBI2 -.->|"6. 返回 Wrapper 虚拟端口"| V2
+    V2 -.->|"7. 经穿通连线回传"| M2
+    M2 -.->|"8. 多通道回读汇聚"| R2
+    R2 -.->|"9. 串行送回比较器"| C2
+```
+
+**图例**：图 2-1 实线为前向写激励与选通通路，图 2-2 虚线为读出响应回传与比较通路；带 `*` 项由 ASP-DAC 2025 `T3-1.pdf` Slide 35 补全。
 
 > **来源归属标注（审慎核验边界）**：
 > * **直接来自 Kodali 2022 原文**：`Shared Bus Assembly`、`MBIST Controller`（含 `BIRA`）、`Memory Interface`、`Virtual Memory`（纯走线与穿通连线）、`Glue Logic`、直连选通控制线、`Shared Bus Interface`、`Cluster` 内外 `LM/PM` 层级，以及 TCD 中对周围 `Pipeline stages` 的校验要求。

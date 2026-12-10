@@ -372,6 +372,164 @@ Physical Memory TCD 与普通非 Shared Bus 流程完全相同（v2023.1 p. 335�
      ```
      官方内置操作集模板位于 `<install_dir>/lib/technology/icbist/lvision/example`（v2023.1 p. 615）。
 
+### 4. 多逻辑存储器完整对照示例（3 个 Logical Memory 共用一条共享总线，`官方语法改编`）
+
+实际 Cluster 通常同时挂载多颗不同深度与拼接方式的逻辑存储器。下面以 1 条共享总线挂载 **3 个逻辑存储器（共 7 颗物理 SRAM）** 为例，直观展示位宽复用、差异化 `PipelineDepth`、何时需要 `MemoryGroupAddressDecoding`（Usage 2）以及最终的 Step 展开：
+
+- **`LM_0`（16×8，1 对 1）**：1 颗 `SYNC_1RW_16x8`，`PipelineDepth = 2`
+- **`LM_1`（16×8，纯水平拼接）**：2 颗 `SYNC_1RW_16x4` 拼位宽，`PipelineDepth = 2`
+- **`LM_2`（32×8，2×2 水平+垂直拼接）**：4 颗 `SYNC_1RW_16x4`，`A[4]` 选高/低半区，`PipelineDepth = 4`
+
+#### 4.1 Cluster TCD（`CLUSTER_3LM`：1 份文件覆盖 3 个逻辑存储器）
+
+共享总线边界端口按最大成员位宽声明（地址按 `LM_2` 取 5-bit `I1_A[4:0]`，数据取 8-bit `I1_DI/DO[7:0]`，组选覆盖 3 个目标取 2-bit `I1_SEL[1:0]`）；较小的 `LM_0` 与 `LM_1` 只映射所需的低 4 位地址：
+
+```tcl
+// [官方语法改编] 对齐 Tessent MemoryBIST User's Manual v2023.1 pp.321-327, 516-533；未经过实机验证。
+Core(CLUSTER_3LM) {
+  MemoryCluster {
+    Port(clk)       { Direction : Input; Function : Clock; }
+    Port(mbist_req) { Direction : Input; Function : BistOn; }
+    Port(nrst)      { Direction : Input; Function : InterfaceReset; SafeValue : 1; }
+
+    MemoryBistInterface(I1) {
+      Port(I1_SEL[1:0]) { Direction : Input;  Function : MemoryGroupAddress; }
+      Port(I1_A[4:0])   { Direction : Input;  Function : Address; }
+      Port(I1_DI[7:0])  { Direction : Input;  Function : Data; }
+      Port(I1_DO[7:0])  { Direction : Output; Function : Data; }
+      Port(I1_WE)       { Direction : Input;  Function : WriteEnable; Polarity : ActiveHigh; }
+      Port(I1_RE)       { Direction : Input;  Function : ReadEnable;  Polarity : ActiveHigh; }
+
+      // Usage 1：为 3 个逻辑存储器分配各自的组选通码
+      MemoryGroupAddressDecoding(GroupAddress) {
+        Code(2'b00) : LM_0;
+        Code(2'b01) : LM_1;
+        Code(2'b10) : LM_2;
+      }
+
+      // LM_0：16 字，只需映射共享地址低 4 位 I1_A[3:0]
+      LogicalMemoryToInterfaceMapping(LM_0) {
+        MemoryTemplate     : LM_16x8_SINGLE;
+        MemoryInstanceName : LM_0_inst;
+        PipelineDepth      : 2;
+        PinMappings {
+          LogicalMemoryDataInput[7:0]  : InterfaceDataInput[7:0];
+          LogicalMemoryDataOutput[7:0] : InterfaceDataOutput[7:0];
+          LogicalMemoryAddress[3:0]    : InterfaceAddress[3:0];
+        }
+      }
+
+      // LM_1：16 字，同样映射低 4 位地址
+      LogicalMemoryToInterfaceMapping(LM_1) {
+        MemoryTemplate     : LM_16x8_HORIZ;
+        MemoryInstanceName : LM_1_inst;
+        PipelineDepth      : 2;
+        PinMappings {
+          LogicalMemoryDataInput[7:0]  : InterfaceDataInput[7:0];
+          LogicalMemoryDataOutput[7:0] : InterfaceDataOutput[7:0];
+          LogicalMemoryAddress[3:0]    : InterfaceAddress[3:0];
+        }
+      }
+
+      // LM_2：32 字且流水线更深，映射全部 5 位地址，PipelineDepth 独立设为 4
+      LogicalMemoryToInterfaceMapping(LM_2) {
+        MemoryTemplate     : LM_32x8_2X2;
+        MemoryInstanceName : LM_2_inst;
+        PipelineDepth      : 4;
+        PinMappings {
+          LogicalMemoryDataInput[7:0]  : InterfaceDataInput[7:0];
+          LogicalMemoryDataOutput[7:0] : InterfaceDataOutput[7:0];
+          LogicalMemoryAddress[4:0]    : InterfaceAddress[4:0];
+        }
+      }
+    }
+  }
+}
+```
+
+#### 4.2 三份 Logical Memory TCD 的结构差异（P2L Learning 后）
+
+只有含垂直堆叠的 `LM_2` 需要 `MemoryGroupAddressDecoding`（Usage 2）；`LM_0`（1 对 1）与 `LM_1`（纯水平拼接）均不需要该块（v2023.1 p. 338）：
+
+```tcl
+// ① LM_0（1 对 1：1 颗 16x8，无 MemoryGroupAddressDecoding）
+Core(LM_16x8_SINGLE) {
+  Memory {
+    MemoryType : SRAM; LogicalPorts : 1RW; NumberOfWords : 16;
+    Algorithm  : SMarchCHKBcil; OperationSet : Sync;
+    // Port(CLK, A[3:0], D[7:0], Q[7:0], WE, RE) 与 AddressCounter 略
+    PhysicalToLogicalMapping(MEM_0) {
+      MemoryTemplate     : SYNC_1RW_16x8;
+      MemoryInstanceName : u_sram_0;
+      PinMappings {
+        PhysicalMemoryDataInput[7:0]  : LogicalMemoryDataInput[7:0];
+        PhysicalMemoryDataOutput[7:0] : LogicalMemoryDataOutput[7:0];
+        PhysicalMemoryAddress[3:0]    : LogicalMemoryAddress[3:0];
+      }
+    }
+  }
+}
+
+// ② LM_1（纯水平拼接：2 颗 16x4 拼位宽，无 MemoryGroupAddressDecoding）
+Core(LM_16x8_HORIZ) {
+  Memory {
+    MemoryType : SRAM; LogicalPorts : 1RW; NumberOfWords : 16;
+    Algorithm  : SMarchCHKBcil; OperationSet : Sync;
+    // Port(CLK, A[3:0], D[7:0], Q[7:0], WE, RE) 与 AddressCounter 略
+    PhysicalToLogicalMapping(PM_LOW) {
+      MemoryTemplate     : SYNC_1RW_16x4;
+      MemoryInstanceName : u_sram_low;
+      PinMappings {
+        PhysicalMemoryDataInput[3:0]  : LogicalMemoryDataInput[3:0];
+        PhysicalMemoryDataOutput[3:0] : LogicalMemoryDataOutput[3:0];
+        PhysicalMemoryAddress[3:0]    : LogicalMemoryAddress[3:0];
+      }
+    }
+    PhysicalToLogicalMapping(PM_HIGH) {
+      MemoryTemplate     : SYNC_1RW_16x4;
+      MemoryInstanceName : u_sram_high;
+      PinMappings {
+        PhysicalMemoryDataInput[3:0]  : LogicalMemoryDataInput[7:4];
+        PhysicalMemoryDataOutput[3:0] : LogicalMemoryDataOutput[7:4];
+        PhysicalMemoryAddress[3:0]    : LogicalMemoryAddress[3:0];
+      }
+    }
+  }
+}
+
+// ③ LM_2（2x2 水平+垂直拼接：4 颗 16x4，需要 MemoryGroupAddressDecoding(Address[4])）
+Core(LM_32x8_2X2) {
+  Memory {
+    MemoryType : SRAM; LogicalPorts : 1RW; NumberOfWords : 32;
+    Algorithm  : SMarchCHKBcil; OperationSet : Sync;
+    // Port(CLK, A[4:0], D[7:0], Q[7:0], WE, RE) 与 AddressCounter 略
+    MemoryGroupAddressDecoding(Address[4]) {
+      Code(1'b0) : MSB_lower, LSB_lower;
+      Code(1'b1) : MSB_upper, LSB_upper;
+    }
+    // 后接 MSB_lower / LSB_lower / MSB_upper / LSB_upper 四个 PhysicalToLogicalMapping（同前文第 2.2 节）
+  }
+}
+```
+
+#### 4.3 `report_memory_cluster_configuration` 展开对照（3 个 Logical Memory / 7 颗物理 RAM）
+
+在 `memory_access_level : physical`（或默认 `auto` 且逻辑层无 `RedundancyAnalysis`）下，3 个逻辑存储器背后的 7 颗物理 SRAM 会展开为 **4 个 Controller Steps**（对照 v2023.1 p. 353 官方表格格式）：
+
+| Controller Step | Access Level | Logical Access Code (`I1_SEL`) | Physical Access Code (`A[4]`) | Logical Memory | 同一步并发测试的 Physical Memory |
+|---|---|---|---|---|---|
+| **0** | `physical` | `2'b00` | `-` | `LM_0` | `MEM_0`（1 颗 `16x8`） |
+| **1** | `physical` | `2'b01` | `-` | `LM_1` | `PM_LOW`、`PM_HIGH`（2 颗 `16x4` 并发） |
+| **2** | `physical` | `2'b10` | `1'b0` | `LM_2` | `MSB_lower`、`LSB_lower`（2 颗 `16x4` 并发） |
+| **3** | `physical` | `2'b10` | `1'b1` | `LM_2` | `MSB_upper`、`LSB_upper`（2 颗 `16x4` 并发） |
+
+若将 `memory_access_level` 改为 `logical`，则只展开为 **3 个 Steps**（`Step 0: LM_0`、`Step 1: LM_1`、`Step 2: LM_2`）。
+
+**Logical Memory TCD 复用前提与面积优化边界**：
+
+- **相同逻辑容量不代表可以共用 `MemoryTemplate`**：以上例的 `LM_0` 与 `LM_1` 为例，两者逻辑容量同为 `16×8`，但 `LM_0` 底层是 1 颗 `16×8`（1 个 `PhysicalToLogicalMapping`），`LM_1` 底层是 2 颗 `16×4` 水平拼接（2 个 `PhysicalToLogicalMapping`），Learning 后**不能**共用同一份 Logical Memory TCD。`%LM_ID%` 与 Tcl `string map` 只能解决层次化实例路径差异，无法抹平物理拼接结构差异。只有当多个逻辑存储器的**逻辑容量与端口、算法与 `OperationSet`、底层物理宏规格、堆叠拓扑以及 `MemoryGroupAddressDecoding`/`PinMappings` 映射结构全部兼容**（仅物理实例路径不同）时，才适合复用同一份 `MemoryTemplate`。
+- **接口逻辑的有条件复用**：对于不并发测试、且底层物理宏规格与时序/流水线条件兼容的访问步骤，工具可按策略复用 Memory Interface 与 Virtual Memory 逻辑以缩减面积；涉及不同 `PipelineDepth` 或特殊配置时的实际复用程度，应以综合结果与工具报告为准。
+
 ---
 
 ## 二、Shared Bus Learning、校验与插入全流程脚本（`官方原文` + `官方语法改编`）
@@ -389,7 +547,35 @@ flowchart TB
     A --> B --> C --> D --> E --> F
 ```
 
-### 1. 阶段 A：P2L 自动学习生成（`官方语法改编`，对齐 v2023.1 pp. 339–341 & v2023.4 pp. 2861–2863）
+### 1. 阶段 A：逻辑层提前校验（可选，物理 RAM 集成前，`官方语法改编`，对齐 v2023.1 pp. 345–346 & v2023.4 pp. 2864–2866）
+
+在物理 RAM 尚未集成、RTL 仅例化行为级/通用逻辑 RAM 模块（`LM_*`）且仅持有**原始不含 P2L 的 Logical Stub TCD** 时，先执行逻辑层校验，验证 Cluster TCD 中的 `LogicalMemoryToInterfaceMapping` 与选通码唯一性：
+
+```tcl
+# [官方语法改编] 校验命令对齐 v2023.4 p.2866；本阶段加载原始 Logical Stub，未经过实机验证。
+
+set_context dft -rtl
+read_cell_library ../tech_cells.lib
+
+set_design_sources -format tcd_memory_cluster -y ../MEM/cluster      -extensions tcd_mem_cluster_lib
+set_design_sources -format tcd_memory         -y ../MEM/logical_stub -extensions tcd_mem_lib
+set_design_sources -format verilog            -y ../RTL_logical      -extensions {v vb}
+read_verilog ../RTL_logical/CLUSTER.vb
+
+set_current_design CLUSTER
+add_clocks clk -period 12ns
+set_design_level sub_block
+set_dft_specification_requirements -memory_test on
+
+# 仅校验设计中的通用逻辑 RAM 模块（LM_*）与 Cluster TCD 的 LogicalMemoryToInterfaceMapping
+set_memory_cluster_validation_options {LM.*} -regexp \
+    -logical_memory_to_interface_only
+check_design_rules
+```
+
+### 2. 阶段 B：P2L 自动学习生成（物理 RAM 集成后，`官方语法改编`，对齐 v2023.1 pp. 339–341 & v2023.4 pp. 2861–2863）
+
+在 Cluster RTL 中集成真实物理 SRAM 后，加载 Cluster TCD、**原始不含 P2L 的 Logical Stub TCD** 与 Physical TCD，触发自动学习并将回填后的完整 Logical TCD 输出至 `./memory_tcd_outdir`：
 
 ```tcl
 # [官方语法改编] 核心结构与选项直接对齐 v2023.1 pp.339-341 与 v2023.4 pp.2861-2863；
@@ -398,12 +584,12 @@ flowchart TB
 set_context dft -rtl
 read_cell_library ../tech_cells.lib
 
-# 加载 Cluster TCD、不含 P2L 的 Logical Stub 与 Physical TCD
+# 加载 Cluster TCD、原始不含 P2L 的 Logical Stub 与 Physical TCD
 # 注：v2023.4 支持区分 -format tcd_memory_cluster（默认 tcd_mem_cluster_lib）与 -format tcd_memory；
 # v2023.1 亦支持统一 -format tcd_memory 或显式 read_core_descriptions（p.339, p.351）
-set_design_sources -format tcd_memory_cluster -y ../MEM/cluster  -extensions tcd_mem_cluster_lib
-set_design_sources -format tcd_memory         -y ../MEM/logical  -extensions tcd_mem_lib
-set_design_sources -format tcd_memory         -y ../MEM/physical -extensions {tcd_mem_lib memlib}
+set_design_sources -format tcd_memory_cluster -y ../MEM/cluster      -extensions tcd_mem_cluster_lib
+set_design_sources -format tcd_memory         -y ../MEM/logical_stub -extensions tcd_mem_lib
+set_design_sources -format tcd_memory         -y ../MEM/physical     -extensions {tcd_mem_lib memlib}
 
 set_design_sources -format verilog -y ../RTL -extensions {v vb}
 read_verilog ../RTL/CLUSTER.vb
@@ -427,16 +613,17 @@ check_design_rules
 
 `set_memory_cluster_library_generation_options` 其余官方选项（v2023.4 pp. 2861–2863）：`-cluster_instances <list>`、`-init_file_name <file>`、`-original_location`（与 `-output_directory` 互斥，必须配 `-output_file_extension` 或 `-replace`）、`-effort_level {high | low}`（解决未初始化寄存器 X 态传播）、`-off`。
 
-### 2. 阶段 B：物理层与逻辑层库校验（`官方语法改编`，对齐 v2023.1 pp. 342–346 & v2023.4 pp. 2864–2866）
+### 3. 阶段 C：物理层全量三项库校验（P2L Learning 后，`官方语法改编`，对齐 v2023.1 pp. 342–345 & v2023.4 pp. 2864–2866）
 
-**物理层全量校验**（改加载 `./memory_tcd_outdir` 下含 P2L 的 Logical TCD，匹配本文案例的 `SYNC_1RW_16x4`）：
+改加载阶段 B 产出的 **`./memory_tcd_outdir` 下已含 P2L 信息的 Logical TCD**，对照物理 RTL 执行无遗漏、端口映射连通性与 `PipelineDepth` 三项追踪校验：
 
 ```tcl
-# [官方语法改编] 核心校验命令对齐 v2023.1 p.344 与 v2023.4 p.2866；未经过实机验证。
+# [官方语法改编] 核心校验命令对齐 v2023.1 p.343-344 与 v2023.4 p.2866；未经过实机验证。
 
 set_context dft -rtl
 read_cell_library ../tech_cells.lib
 set_design_sources -format tcd_memory_cluster -y ../MEM/cluster      -extensions tcd_mem_cluster_lib
+# 关键区别：阶段 C 改读 Learning 后输出的 ./memory_tcd_outdir（而非阶段 A/B 的 ../MEM/logical_stub）
 set_design_sources -format tcd_memory         -y ./memory_tcd_outdir -extensions tcd_mem_lib
 set_design_sources -format tcd_memory         -y ../MEM/physical     -extensions {tcd_mem_lib memlib}
 # 与 Learning 阶段保持一致，保留 Verilog 搜索路径，确保分散在多个文件的子模块可正确展开（v2023.1 p.343）
@@ -453,27 +640,18 @@ set_memory_cluster_validation_options {SYNC_1RW_.*} -regexp
 check_design_rules
 ```
 
-**逻辑层提前校验**（物理 RAM 尚未集成、RTL 仅例化行为级/通用逻辑 RAM 模块 `LM_*` 时）：
+### 4. 阶段 D & E：DFT 插入、模式生成与仿真脚本（`官方语法改编`，对齐 v2023.1 pp. 350–359 & v2021.3 p. 235）
+
+完成校验后，将完整的三层 TCD 加载进父模块或顶层芯片（如 `CORE`，内部例化 `CLUSTER`），依次执行 **阶段 D（DFT 插入与 ICL 提取）** 与 **阶段 E（测试向量生成与仿真）**：
 
 ```tcl
-# [官方原文命令] 摘自 v2023.4 p.2866（在相同 setup 流程中替换上述校验命令）
-set_memory_cluster_validation_options {LM.*} -regexp \
-    -logical_memory_to_interface_only
-check_design_rules
-```
-
-### 3. 阶段 C：DFT 插入、模式生成与仿真脚本（`官方语法改编`，对齐 v2023.1 pp. 350–359）
-
-完成 Learning 与校验后，将完整的三层 TCD 加载进顶层芯片或父模块（如 `CORE`，内部例化 `CLUSTER`），执行标准的 Tessent Shell MBIST 插入、ICL 提取、测试向量生成与仿真流程：
-
-```tcl
-# [官方语法改编] 命令序列逐项对齐 Tessent MemoryBIST User's Manual v2023.1 pp.351-359；
-# 路径与文件名需按实际项目替换，未经过实机运行验证。
+# [官方语法改编] 命令序列逐项对齐 Tessent MemoryBIST User's Manual v2023.1 pp.351-359
+# 与 Tessent Shell User's Manual v2021.3 p.235；路径与文件名需按实际项目替换，未经过实机运行验证。
 
 set_context dft -rtl -design_id rtl
 read_cell_library ../tech_cells.lib
 
-# 1. 加载完整三层 TCD（或改用 set_design_sources -format tcd_memory_cluster / tcd_memory）
+# --- 阶段 D：加载完整三层 TCD 并执行 DFT 插入 ---
 read_core_descriptions {../MEM/cluster/CLUSTER.tcd_mem_cluster_lib \
                         ./memory_tcd_outdir/LM_32x8.tcd_mem_lib \
                         ../MEM/physical/SYNC_1RW_16x4.tcd_mem_lib}
@@ -483,30 +661,31 @@ set_design_sources -format verilog -y ../RTL          -extensions {v vb}
 read_verilog {../RTL/CORE.vb ../RTL/CLUSTER.vb}
 set_current_design CORE
 
-# 2. 声明时钟与 MemoryBIST 需求，运行 DRC 进入 analysis 模式
 add_clocks clk -period 12ns
 set_design_level chip
 set_dft_specification_requirements -memory_test on
 check_design_rules
 
-# 3. 生成 DftSpecification 并核对 Shared Bus 展开后的 Controller Step 配置
+# 生成 DftSpecification 并核对 Shared Bus 展开后的 Controller Step 配置
 create_dft_specification -replace
 report_memory_cluster_configuration
 
-# 4. 生成并插入 Shared Bus Assembly（控制器、虚拟存储器、粘合逻辑与 IJTAG）及提取 ICL
+# 生成并插入 Shared Bus Assembly（控制器、虚拟存储器、粘合逻辑与 IJTAG）及提取 ICL
 process_dft_specification
 extract_icl
 
-# 5. 生成并处理 PatternsSpecification（含 initialize_memory_cluster iCall 初始化序列）
+# --- 阶段 E：生成 PatternsSpecification 并运行仿真 ---
 create_patterns_specification
 process_patterns_specification
 
-# 6. 运行并检查仿真（须预先用 set_simulation_library_sources 指定标准单元与 RAM 仿真模型）
+# 指定标准单元与物理 RAM 行为仿真模型路径后再运行仿真（命令语法对齐 tshell_user.pdf pp.235-236）
+set_simulation_library_sources -v {../lib/verilog/adk.v} \
+    -y ../MEM/physical -extension v
 run_testbench_simulations
 check_testbench_simulations
 ```
 
-### 4. Cluster 初始化文件机制与 Learning 硬性限制（`官方原文` v2023.1 pp. 346–350）
+### 5. Cluster 初始化文件机制与 Learning 硬性限制（`官方原文` v2023.1 pp. 346–350）
 
 运行 Learning 或 Validation 命令时，工具会自动生成 `<design_name>_<insertion_id>.memory_cluster_mbist_mode_init`，默认对 `InterfaceReset`、`BistOn`、`ConfigurationData` 施加通用初始化序列（拉低复位 + 拉高请求保持 20 拍，再释放复位保持 50 拍，使用 `add_simulation_forces` 与 `simulate_clock_pulses`，p. 347）。手工修改该初始化文件有两条硬规则：
 

@@ -43,12 +43,16 @@ Physical Memory TCD / .memlib  （/Core/Memory，格式 tcd_memory）
 Siemens EDA 在 *Automate Memory Test Through A Shared Bus Interface*（https://semiengineering.com/automate-memory-test-through-a-shared-bus-interface/ ，Fig. 3）与 *Tessent™ Shell Reference Manual, v2023.4*（pp. 2861–2866）中给出了六步闭环流程：
 
 ```mermaid
-flowchart LR
-    A["1. 准备 Cluster TCD 与<br/>不含 P2L 的 Logical Stub"] --> B["2. 逻辑层校验<br/>set_memory_cluster_validation_options<br/>-logical_memory_to_interface_only"]
-    B --> C["3. Memory Compiler 生成<br/>物理 RAM 及 .memlib/.tcd"]
-    C --> D["4. 在 Cluster RTL 中<br/>例化集成真实物理 RAM"]
-    D --> E["5. P2L 自动学习生成<br/>set_memory_cluster_library_generation_options<br/>-generate_physical_to_logical_info"]
-    E --> F["6. 物理层全量三项校验<br/>set_memory_cluster_validation_options<br/>+ check_design_rules"]
+%%{init: {"themeVariables": {"fontSize": "16px"}, "flowchart": {"nodeSpacing": 40, "rankSpacing": 50, "padding": 16}}}%%
+flowchart TB
+    A["1. 准备逻辑基线<br/>Cluster TCD + Logical Stub"]
+    B["2. 逻辑层校验（阶段 A）<br/>校验接口映射与选通码"]
+    C["3. 生成物理 RAM<br/>Compiler 输出 .memlib/.tcd"]
+    D["4. 集成物理 RAM<br/>在 Cluster RTL 中完成例化"]
+    E["5. P2L 自动学习（阶段 B）<br/>自动回填至 memory_tcd_outdir"]
+    F["6. 物理层三项校验（阶段 C）<br/>无遗漏 / 映射 / PipelineDepth"]
+
+    A --> B --> C --> D --> E --> F
 ```
 
 实际工程中，前置的 Cluster TCD 与 Logical Stub 通常有两类来源：商业处理器 IP（如 Arm 核）往往随交付包提供接口描述并通过转换流程得到骨架；自研大型 CPU / AI 核则更适合把总线到存储器的映射收敛为结构化表格，例如《香山处理器南湖--DFT设计范例》（https://www.icviews.cn/semiCommunity/postDetail/5437 ，第 3.4.1 节）用 `MBIST_L1.csv`、`MBIST_L2.csv`、`MBIST_L3S0.csv`–`MBIST_L3S3.csv` 管理全部映射，再以脚本 `MbistIntfTcdGen.py –csv MBIST_L1.csv` 批量生成 EDA 工具输入件。

@@ -31,6 +31,7 @@
     *   *示例*：「权衡很直接：我们只有三天时间。」 $\rightarrow$ 「时间限制在三天内，我们在方案上做了妥协。」
 *   **零元评论铺垫**：不要在句首或段首宣布自己正在干什么（如“具体来说”、“接下来我们看”、“需要重点说明的是”）。直接进入内容。
 *   **引号包裹**：不用引号包裹普通概念词（除非绝对有歧义）。
+*   **Mermaid Flowchart 可读性底线**：所有 Markdown 里的 Mermaid 流程图必须防止等比缩放导致字号过小。默认使用纵向 `flowchart TB`（`LR` 仅限 $\le 3$ 个短节点）；必须带 `%%{init: {"themeVariables": {"fontSize": "16px"}, "flowchart": {"nodeSpacing": 40, "rankSpacing": 50, "padding": 16}}}%%` 头部；单节点文案控制在 $\le 2$ 行、每行短语（约 $\le 14$ 个汉字或短英文词），长命令与参数留在正文或代码块；节点 $> 7$ 个或双向交叉严重时拆图或改用表格。完整模板见 `rules/skills/bestpractice_internal_visuals.md`。
 
 ---
 

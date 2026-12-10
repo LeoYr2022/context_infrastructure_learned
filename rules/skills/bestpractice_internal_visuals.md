@@ -60,7 +60,33 @@ Visual 是提升认知带宽的工具，不是装饰。
 
 ---
 
-## 3. 常见视觉化反模式 (Anti-patterns)
+## 3. Mermaid Flowchart 规范与标准模板
+
+Markdown 预览容器（IDE、GitHub、网页端）通常按容器宽度等比缩放整张 Mermaid SVG。横向排布长节点会把 SVG 拉宽到 1500px 以上，导致实际显示字号大幅缩水。画流程图时统一遵守以下四条：
+
+1. **方向优先纵向**：默认使用 `flowchart TB`（自上而下）；只有节点数 $\le 3$ 且文案极短时才使用 `flowchart LR`。
+2. **显式配置 `init` 样式头**：统一设置 `fontSize`、`nodeSpacing`、`rankSpacing` 与 `padding`，避免渲染器采用过紧的默认值。
+3. **节点只留动作与关键词**：单节点 $\le 2$ 行、每行约 $\le 14$ 个汉字或短英文词；长 CLI 命令（如 `set_memory_cluster_library_generation_options`）与参数列表放在图下方的正文或代码块中，不塞进节点框。
+4. **控制单图密度**：单图节点 $> 7$ 个，或前向/回读双通路混杂导致连线交叉时，拆成两张独立子图或改用紧凑表格。
+
+### 标准纵向模板（直接复用）
+
+````markdown
+```mermaid
+%%{init: {"themeVariables": {"fontSize": "16px"}, "flowchart": {"nodeSpacing": 40, "rankSpacing": 50, "padding": 16}}}%%
+flowchart TB
+    A["1. 准备输入<br/>Cluster + Logical Stub"]
+    B["2. 逻辑层校验<br/>验证接口映射"]
+    C["3. 物理集成<br/>生成并例化 RAM"]
+    D["4. P2L 自动学习<br/>回填 Logical TCD"]
+
+    A --> B --> C --> D
+```
+````
+
+---
+
+## 4. 常见视觉化反模式 (Anti-patterns)
 
 在设计或输出内部文档前，请对照以下失败模式自检：
 
@@ -68,3 +94,4 @@ Visual 是提升认知带宽的工具，不是装饰。
 2.  **硬编码浅色背景**：如 `background: white` 或 `background: #f8fafc`。这会在 Dark Mode 下形成一块晃眼的白斑，且白底上的白色文字彻底不可见。
 3.  **信息墙**：一段内塞入 5 个以上的数据指标。请拆成简短的 Key-Value 列表或 2 列的小表格。
 4.  **内联 SVG 图片**：不要在最终 Markdown 中夹带内联 SVG 代码，移动端渲染极其不稳定。需要图时，渲染成 PNG/JPG 引用。
+5.  **超宽横向 Mermaid 图**：在 `flowchart LR` 中横向串联 4 个以上节点，或把完整长命令塞进框里，导致预览器按宽度把 SVG 等比压成蚂蚁字。

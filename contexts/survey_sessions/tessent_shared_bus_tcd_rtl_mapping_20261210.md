@@ -175,6 +175,16 @@ Core(SYNC_1RW_16x4) {
     Port(Q[3:0])  { Function: Data;        Direction: Output; }
     Port(WE)      { Function: WriteEnable; Direction: Input;  }
     Port(RE)      { Function: ReadEnable;  Direction: Input;  }
+    AddressCounter {
+      Function(Address) {
+        LogicalAddressMap {
+          ColumnAddress[0:0] : Address[0:0];
+          RowAddress[2:0]    : Address[3:1];
+        }
+      }
+      Function(ColumnAddress) { CountRange [0:1]; }
+      Function(RowAddress)    { CountRange [0:7]; }
+    }
   }
 }
 ```
@@ -182,7 +192,7 @@ Core(SYNC_1RW_16x4) {
 ```tcl
 // ====================================================================
 // 第 2 层：Logical Memory TCD (LM_32x8.tcd，含 Learning 后生成的 P2L 映射)
-// 依据: MemoryBIST User's Manual v2023.1, pp. 326–327, 525–534
+// 依据: MemoryBIST User's Manual v2023.1, Figure 6-6/6-7, pp. 323–327, 525–534
 // ====================================================================
 Core(LM_32x8) {
   Memory {
@@ -191,7 +201,23 @@ Core(LM_32x8) {
     Algorithm     : SMarchCHKBcil;
     OperationSet  : Sync;
     NumberOfWords : 32;
-    MemoryGroupAddressDecoding(Address[4:4]) {
+    Port(CLK)     { Function: Clock;       Direction: Input;  }
+    Port(A[4:0])  { Function: Address;     Direction: Input;  }
+    Port(D[7:0])  { Function: Data;        Direction: Input;  }
+    Port(Q[7:0])  { Function: Data;        Direction: Output; }
+    Port(WE)      { Function: WriteEnable; Direction: Input;  }
+    Port(RE)      { Function: ReadEnable;  Direction: Input;  }
+    AddressCounter {
+      Function(Address) {
+        LogicalAddressMap {
+          ColumnAddress[0:0] : Address[0:0];
+          RowAddress[3:0]    : Address[4:1];
+        }
+      }
+      Function(ColumnAddress) { CountRange [0:1];  }
+      Function(RowAddress)    { CountRange [0:15]; }
+    }
+    MemoryGroupAddressDecoding(Address[4]) {
       Code(1'b0) : LSB_lower, MSB_lower;
       Code(1'b1) : LSB_upper, MSB_upper;
     }
@@ -238,28 +264,28 @@ Core(LM_32x8) {
 ```tcl
 // ====================================================================
 // 第 1 层：Memory Cluster TCD (CLUSTER.tcd)
-// 依据: MemoryBIST User's Manual v2023.1, pp. 321–327, 516–527
+// 依据: MemoryBIST User's Manual v2023.1, Figure 6-5, pp. 321–327, 516–534
 // ====================================================================
 Core(CLUSTER) {
   MemoryCluster {
-    Port(bist_clk)  { Function: Clock; }
-    Port(bist_en)   { Function: BistOn; }
-    Port(bist_rst)  { Function: InterfaceReset; }
-    Port(scan_test) { Function: ScanTest; }
+    Port(bist_clk)  { Direction: Input; Function: Clock; }
+    Port(bist_en)   { Direction: Input; Function: BistOn; }
+    Port(bist_rst)  { Direction: Input; Function: InterfaceReset; }
+    Port(scan_test) { Direction: Input; Function: ScanTest; }
     MemoryBistInterface(if0) {
-      Port(bist_addr[4:0]) { Function: Address; }
-      Port(bist_din[7:0])  { Function: Data; Direction: Input; }
-      Port(bist_dout[7:0]) { Function: Data; Direction: Output; }
-      Port(bist_we)        { Function: WriteEnable; }
-      Port(bist_re)        { Function: ReadEnable; }
+      Port(bist_addr[4:0]) { Direction: Input;  Function: Address; }
+      Port(bist_din[7:0])  { Direction: Input;  Function: Data; }
+      Port(bist_dout[7:0]) { Direction: Output; Function: Data; }
+      Port(bist_we)        { Direction: Input;  Polarity: ActiveHigh; Function: WriteEnable; }
+      Port(bist_re)        { Direction: Input;  Polarity: ActiveHigh; Function: ReadEnable; }
       LogicalMemoryToInterfaceMapping(LM_0) {
         MemoryTemplate     : LM_32x8;
         MemoryInstanceName : u_lm0_wrap;
         PipelineDepth      : 0;
         PinMappings {
-          LogicalMemoryDataInput[7:0]  : bist_din[7:0];
-          LogicalMemoryDataOutput[7:0] : bist_dout[7:0];
-          LogicalMemoryAddress[4:0]    : bist_addr[4:0];
+          LogicalMemoryDataInput[7:0]  : InterfaceDataInput[7:0];
+          LogicalMemoryDataOutput[7:0] : InterfaceDataOutput[7:0];
+          LogicalMemoryAddress[4:0]    : InterfaceAddress[4:0];
         }
       }
     }
@@ -267,16 +293,18 @@ Core(CLUSTER) {
 }
 ```
 
+> **Logical Memory 与 RTL 的边界说明**：Logical Memory 无需在 RTL 中对应独立的 Verilog 模块，但 Logical Memory TCD 仍须声明逻辑 `Port(...)` 以提供逻辑数据/地址/控制信号的位宽与 `Function` 锚点（v2023.1, Figure 6-6, pp. 323–325）。本例显式声明 `AddressCounter`，将 `A[0]` 映射为列地址、`A[4:1]` 映射为行地址（未显式声明时工具提供默认地址计数器机制，见 v2023.1, p. 457）。
+
 ### 1.3 静态映射关系对照表
 
-下表总结了上述示例中 TCD 标识符与 RTL 对象的精确对应路径：
+下表总结了上述示例中 TCD 标识符与 RTL 对象的精确对应路径（工具内部实例路径从顶层模块 `CORE` 内部根实例起算）：
 
-| TCD 声明位置 | TCD 内容 | 对应的 RTL 对象 / 物理路径 |
+| TCD 声明位置 | TCD 内容 | 对应的 RTL 对象 / 工具实例路径 |
 | :--- | :--- | :--- |
-| Cluster TCD 顶层 | `Core(CLUSTER)` | `module CLUSTER`（实例路径 `CORE/u_cluster`） |
-| Cluster `Port` / `Interface Port` | `bist_clk`、`bist_addr[4:0]` 等 | `CLUSTER` 模块的同名 Verilog 输入输出端口 |
+| Cluster TCD 顶层 | `Core(CLUSTER)` | `module CLUSTER`（顶层 `CORE` 内实例路径 `u_cluster`） |
+| Cluster `Port` / `Interface Port` | `bist_clk`、`bist_addr[4:0]` 等 | `CLUSTER` 模块同名 Verilog 端口，并经 `Function` 转换为 `Interface*` 关键字 |
 | Cluster `LogicalMemoryToInterfaceMapping` | `MemoryTemplate : LM_32x8;` | 引用 Logical TCD 的 `Core(LM_32x8)`（**无**对应 Verilog 模块） |
-| Cluster `MemoryInstanceName` + Logical `MemoryInstanceName` | `u_lm0_wrap` + `u_lsb_lo` | 自动拼接为 `CLUSTER` 内部路径 `u_lm0_wrap/u_lsb_lo` |
+| Cluster `MemoryInstanceName` + Logical `MemoryInstanceName` | `u_lm0_wrap` + `u_lsb_lo` | 自动拼接为工具实例路径 `u_cluster/u_lm0_wrap/u_lsb_lo` |
 | Logical `PhysicalToLogicalMapping` | `MemoryTemplate : SYNC_1RW_16x4;` | 引用 Physical TCD 的 `Core(SYNC_1RW_16x4)` 与 RTL 中的 `module SYNC_1RW_16x4` |
 
 ---
@@ -305,16 +333,21 @@ flowchart TB
     C --> E["物理宏绑定属性\ntcd_memory_name"]
 ```
 
-### 2.2 机制二：边界端口对齐与 Function 隐式广播
+### 2.2 机制二：边界端口对齐、关键字接力与 Function 隐式广播
 
-TCD 仅在“边界”声明端口名（Cluster TCD 声明接口物理端口，Physical TCD 声明 SRAM 物理端口），而 Logical TCD 中的逻辑存储器端口只存在于逻辑抽象层，无需任何 RTL 包装模块承载。
+TCD 只在两端声明真实或抽象端口名（Cluster TCD 声明接口物理端口，Logical TCD 声明逻辑存储器端口，Physical TCD 声明 SRAM 物理端口），再通过 `Function` 与关键字在 `PinMappings` 中接力传递，**`PinMappings` 中不直接写入原始 RTL 端口名**（v2023.1, pp. 321, 528, 531, 534）。
 
-1. **RTL 端口命名强制对齐**：
+1. **三层端到端端口绑定链路（7 步接力）**：
+   以本文 8-bit 写数据输入为例，真实信号经过以下完整链条穿透三层 TCD：
+   `RTL CLUSTER.bist_din[7:0]` → 同名绑定 `MemoryBistInterface/Port(bist_din[7:0])` → 由 `Function: Data` 与 `Direction: Input` 解析为接口抽象关键字 `InterfaceDataInput[7:0]` → 经 Cluster `PinMappings` 映射给 `LogicalMemoryDataInput[7:0]`（锚定至 Logical TCD 中 `Function: Data` + `Direction: Input` 的逻辑端口 `D[7:0]`） → 经 Logical TCD `PhysicalToLogicalMapping` 切片映射给 `PhysicalMemoryDataInput[3:0]` → 锚定 Physical TCD `Port(D[3:0])` → 同名绑定到 `RTL SYNC_1RW_16x4.D[3:0]`。
+2. **RTL 端口命名规则与全局端口去重**：
    - `MemoryCluster/Port(port_name)` 仅允许使用 `Function` 取值：`None`、`Clock`、`ScanTest`、`BistOn`、`InterfaceReset`（v2023.1, p. 517）。
    - `MemoryBistInterface/Port(port_name)` 允许使用 `Function` 取值：`None`、`MemoryGroupAddress`、`WriteAddress`、`Address`、`ReadAddress`、`InterfaceReset`、`ConfigurationData`、`TestPortSelect`、`Data`、`Clock`、`WriteEnable`、`ReadEnable`、`GroupWriteEnable`（v2023.1, pp. 520–521）。
    - 注意：**Cluster 与 Interface 端口均不支持 Verilog 转义标识符（Escaped identifiers）**，且若某个接口端口已在 `MemoryCluster` 层以 `Clock`、`InterfaceReset` 等全局功能声明，则无需在 `MemoryBistInterface` 中重复声明（v2023.1, pp. 517, 520）。
-2. **`PinMappings` 只写数据与地址切片，控制信号按 Function 隐式广播**：
-   - 根据 *Tessent MemoryBIST User's Manual* (v2023.1, pp. 326, 527, 533–534)，`PinMappings` 仅用于映射位宽可能发生拆分或重排的信号，包括：`DataInput`、`DataOutput`、`Address`、`WriteAddress`、`ReadAddress`、`GroupWriteEnable`，以及多端口存储器下的 `LogicalPort`（`LogicalMemoryLogicalPort` / `PhysicalMemoryLogicalPort`；混合不同端口类型物理宏时用 `-` 占位）和 `TestPortSelect`。
+3. **`PinMappings` 只写数据与地址切片，控制信号按 Function 隐式广播**：
+   - 根据 *Tessent MemoryBIST User's Manual* (v2023.1, pp. 326, 528–534)，两层 `PinMappings` 均只处理位宽可能拆分或重排的信号（数据、地址、组写使能）及多端口绑定，但可用属性分属不同层级：
+     - **Cluster 层（`LogicalMemoryToInterfaceMapping/PinMappings`，p. 528）**：右侧使用 `InterfaceDataInput` / `InterfaceDataOutput` / `InterfaceAddress` / `InterfaceWriteAddress` / `InterfaceReadAddress` / `InterfaceGroupWriteEnable`；多端口场景额外支持 `LogicalMemoryLogicalPort : InterfaceLogicalPort` 与 **`TestPortSelect`**（用于驱动多端口复用选择端）。
+     - **Logical 层（`PhysicalToLogicalMapping/PinMappings`，p. 529）**：仅包含 `PhysicalMemory*` 到 `LogicalMemory*` 的映射（含多端口 `PhysicalMemoryLogicalPort : LogicalMemoryLogicalPort`；混合不同端口类型物理宏时用 `-` 占位），**不包含 `TestPortSelect`**。
    - **Clock、WriteEnable、ReadEnable 不写入 `PinMappings`**。工具假定同一 Cluster 或 Logical Memory 内的控制与时钟信号存在硬件广播拓扑，自动按照两边 `Port` 的 `Function` 属性完成隐式关联（例如 Cluster 侧 `Function: WriteEnable` 连接到物理 SRAM 侧 `Function: WriteEnable`）。
    - 若多颗物理 SRAM 的写使能端命名不同（如一颗叫 `WE`，另一颗叫 `WEN_N`），只要各自在 Physical TCD 中均将 `Function` 标为 `WriteEnable`，工具即可通过 `Function` 自动配对，但需要配合 `Polarities` 或极性属性确保逻辑正确。
 
@@ -323,17 +356,17 @@ TCD 仅在“边界”声明端口名（Cluster TCD 声明接口物理端口，P
 由于 Logical Memory 在 RTL 中不是一个独立模块，从 Cluster TCD 到物理 SRAM 实例的路径采取**两段式拼接规则**（v2023.1, pp. 329–330, 360–373）：
 
 1. **标准相对拼接规则**：
-   - 物理实例完整层次路径 = `<Cluster RTL 实例路径>` + `<Cluster TCD MemoryInstanceName>` + `<Logical TCD MemoryInstanceName>`。
-   - 如本文第 1 节示例：`CORE` 下 `u_cluster` + Cluster TCD 的 `u_lm0_wrap` + Logical TCD 的 `u_lsb_lo` = `CORE/u_cluster/u_lm0_wrap/u_lsb_lo`。
+   - 物理实例完整工具路径 = `<Cluster RTL 实例路径>` + `<Cluster TCD MemoryInstanceName>` + `<Logical TCD MemoryInstanceName>`（工具实例路径自芯片顶层内部根实例起算，不含顶层模块名 `CORE`）。
+   - 如本文第 1 节示例：`u_cluster` + Cluster TCD 的 `u_lm0_wrap` + Logical TCD 的 `u_lsb_lo` = `u_cluster/u_lm0_wrap/u_lsb_lo`。
    - 若物理 SRAM 直接平铺在 `CLUSTER` 模块顶层（没有 `u_lm0_wrap` 层），可将 Cluster TCD 侧的 `MemoryInstanceName` 省略或置空，直接由 Logical TCD 指定物理实例名。
    - 当存在跨层级或兄弟子模块引用时，路径字符串支持 `../` 上溯（v2023.1, p. 526）。
 2. **共享 Logical TCD 模板与 BIRA/BISR 路径变量**：
    - 若多个逻辑存储器共享同一份 Logical Memory TCD 模板，或用于多组并行的 Shared Bus 接口（例如将 256-bit 簇拆为 `clusterA` 与 `clusterB` 并行测试），可在 `MemoryInstanceName` 中使用路径变量替代硬编码层次（v2023.1, pp. 360–373）：
-     - `%TOP%`：顶层设计模块名
+     - `%TOP%`：从设计根层次（芯片顶层内部根实例）开始指定完整实例路径，用于跳过默认的 Cluster 路径前置拼接，**不会**展开为顶层模块名；例如 `%TOP%/u_cluster/u_lm0_wrap/u_lsb_lo` 展开为 `u_cluster/u_lm0_wrap/u_lsb_lo`（v2023.1, p. 365 Table 6-1）。
      - `%CLUSTER_PARENT%` / `%CLUSTER_LEAF%` / `%CLUSTER_INSTANCE%`：簇的父级路径、叶子实例名或完整路径
      - `%CLUSTER_PARENT#%` / `%CLUSTER_PARENT#_LEAF%`：向上溯源第 `#` 级父层次
      - `%LM_ID%`：对应 `LogicalMemoryToInterfaceMapping(lm_id)` 中的逻辑实例 ID（支持搭配 Tcl `[string map {...} {...}]` 动态替换字符）
-   - **关键约束**：一旦在 Logical TCD 的 `MemoryInstanceName` 中使用了任意 `%...%` 变量，Tessent 将**关闭自动前置拼接 Cluster 路径的默认行为**，改由变量展开后的路径直接定位实例（v2023.1, pp. 532–533）。
+   - **关键约束**：一旦在 Logical TCD 的 `MemoryInstanceName` 中使用了任意 `%...%` 变量，Tessent 将**关闭自动前置拼接 Cluster 路径的默认行为**，改由变量展开后的路径直接定位实例（v2023.1, pp. 365, 532–533）。
    - **BIRA/BISR 物理修复定位**：对于可修复的物理 SRAM，MemoryBIST 插入阶段会在每个可修复物理存储器旁放置两级 BISR 寄存器：外部寄存器位于共享总线模拟逻辑（Memory Emulation Logic）旁，内部寄存器则必须沿拼接后的完整实例路径精确放置在物理 SRAM 附近（v2023.1, p. 360）。
 
 ### 2.4 机制四：动态逻辑追踪与静态校验闭环
@@ -342,11 +375,19 @@ TCD 与 RTL 是否真正一致，最终通过 **Shared Bus Learning（动态逻�
 
 1. **展平设计与初始化协议执行**：
    - 运行 `set_memory_cluster_library_generation_options -generate_physical_to_logical_info` 后，`check_design_rules` 会自动把设计推入 `analysis` 并生成设计展平模型（Flat Model）。
-   - 若直接手工编辑初始化文件 `<design_name>_<insertion_id>.memory_cluster_mbist_mode_init` 中的引脚，需先通过 `get_ports` / `get_pins` / `get_modules -use_module_matching_options` 查找对象，并在执行 `check_design_rules` 前为其设置 `set_attribute_value <pin_port_name> -name preserve_in_flat -value "yes"`，防止展平优化消除关键节点（v2023.1, p. 346）。
-   - 工具依次加载初始化文件中的 `add_simulation_forces` 与 `simulate_clock_pulses`（默认如 20 或 50 个时钟周期序列）以激活 BIST 模式，随后确认响应就绪状态。
-2. **组选码穷举与 `PinMappings` 反推**：
-   - 追踪引擎遍历 `MemoryGroupAddressDecoding` 中的每一个 `Code(...)`，向共享总线 `Address` / `Data` / `WriteEnable` 注入仿真激励向量，在展平网表中逐级穿过译码逻辑、多路选择器与流水线寄存器。
-   - 到达具备 `tcd_memory_name` 属性的物理 SRAM 叶子实例后，工具对比激励 bit 位与物理端到达 bit 位，自动写出每个物理分片的 `PhysicalToLogicalMapping`（含 `MemoryTemplate`、`MemoryInstanceName` 与逐 bit 的 `PinMappings`），同时将 `MemoryBistInterface` 到 `PhysicalToLogicalMapping` 的硬件连通关系与 TCD 定义互相比对。
+   - 工具默认生成并读取 `<design_name>_<insertion_id>.memory_cluster_mbist_mode_init`，通过 `add_simulation_forces` 与 `simulate_clock_pulses`（默认 20 / 50 个时钟周期序列）激活 BIST 模式，随后确认响应就绪状态（v2023.1, pp. 346–347）。
+   - 由于校验流程会执行 quick-synthesis 导致综合后名称改变，手工编辑初始化文件时需使用 `get_ports` / `get_pins` / `get_modules -use_module_matching_options` 查找对象；至于 `preserve_in_flat`，仅针对无法自动保留的非顶层/非边界内部信号（v2023.1, p. 348）：
+
+| 初始化文件引用的信号类型 | 展平保留行为 | 处理方式（v2023.1, p. 348） |
+| :--- | :--- | :--- |
+| 顶层 Primary Input | 默认自动保留 | 通常无需额外设置 `preserve_in_flat` |
+| Cluster 模块边界引脚 | 默认自动保留 | 通常无需额外设置 `preserve_in_flat` |
+| 初始化新增的内部节点（非 Primary Input 且非 Cluster 自身端口） | 不会自动保留，展平报错不存在 | 在生成默认初始化文件后（`set_memory_cluster_library_generation_options` 或 `set_memory_cluster_validation_options` 之后）且 `check_design_rules` 之前执行 `set_attribute_value <pin_port_name> -name preserve_in_flat -value "yes"` |
+
+2. **组选码追踪与输出人工核验要求**：
+   - 官方手册证实的核心追踪机制如下（v2023.1, pp. 340–341）：在展平设计模型上，工具加载初始化序列进入 MemoryBIST 模式后，依次对每个逻辑存储器施加对应选通码并沿展平网表向下追踪，识别物理存储器实例及其堆叠配置（Stacking Configuration），随后将提取出的 `PhysicalToLogicalMapping` 回填至 Logical Memory TCD，并默认输出到当前工作目录下的 `memory_tcd_outdir/`（文件名与原始 Logical Memory TCD 相同）。
+   - 说明：官方用户手册未公开底层仿真激励逐 bit 对比的具体内部算法实现，仅描述上述“选通码施加—展平网表追踪—物理实例与堆叠识别”流程（超出此范围的逐 bit 反推实现仅属工程推导）。
+   - **P2L 输出人工检查提示（v2023.1, p. 341）**：生成完成后必须人工审阅输出文件内的 `PhysicalToLogicalMapping` 是否完整；若受 Shared Bus Learning 限制条件影响，输出中可能缺少 `MemoryInstanceName` 属性，须对照 *Shared Bus Learning Assumptions and Limitations* 排查并手工补齐；此外，原始 Logical Memory TCD 中若混写了自定义 `Algorithm` 或 `OperationSet` 等非模板配置，P2L 输出文件不会保留这些数据。
 3. **工具能力边界提示**：
    - v2023.1 版本的 Shared Bus Learning 暂**不支持多端口共享总线簇**（Multi-port memory clusters），此类结构需直接采用人工编写加校验方式完成验证（v2023.1, p. 350）。
 
@@ -374,7 +415,7 @@ TCD 与 RTL 是否真正一致，最终通过 **Shared Bus Learning（动态逻�
 | 故障现象 | 最可能的绑定断裂层 | 关键排查动作 | 手册依据 |
 | :--- | :--- | :--- | :--- |
 | **Cluster 或物理 SRAM 无法识别** | 机制一：模块匹配失效 | 运行 `get_modules -use_module_matching_options` 检查模块是否挂载 `tcd_memory_cluster_name` / `tcd_memory_name`；综合网表需核对 `-prefix_pattern_list` | v2023.4 pp. 2875–2876 |
-| **Learning 无法进入 BIST 模式或追踪中断** | 机制四：初始化与展平丢失 | 检查 `<design>_<id>.memory_cluster_mbist_mode_init` 中 `BistOn`/`InterfaceReset` 激励序列；对自定义门控节点设置 `preserve_in_flat = "yes"` | v2023.1 pp. 345–347 |
+| **Learning 无法进入 BIST 模式或追踪中断** | 机制四：初始化与展平丢失 | 检查 `<design>_<id>.memory_cluster_mbist_mode_init` 中 `BistOn`/`InterfaceReset` 激励序列；对非 Primary Input 且非 Cluster 自身端口的内部新增节点设置 `preserve_in_flat = "yes"` | v2023.1 pp. 347–348 |
 | **某个物理分片漏出 P2L 或数据全 X** | 机制二/三：选通译码或控制极性冲突 | 核对 `MemoryGroupAddressDecoding` 位切片与 RTL 译码条件是否一致；检查 `WriteEnable`/`ReadEnable` 的 `Function` 归属与极性；确认 `ScanTest` 旁路逻辑置于 Cluster 内 | v2023.1 pp. 314–318, 326 |
 | **P2L 校验报路径不存在或 BISR 无法定位** | 机制三：`MemoryInstanceName` 拼接错误 | 验证 `Cluster` 与 `Logical` 两级 `MemoryInstanceName` 拼接后是否存在双写层级；检查使用 `%...%` 后是否忘记补全前置层次 | v2023.1 pp. 360–373, 532 |
 | **门级 `-no_rtl` 流程报端口宽度/名称不匹配** | 第三节：综合后向量展开未对齐 | 执行 `report_rtl_to_gates_mapping` 核查向量端口映射；必要时通过 `add_rtl_to_gates_mapping` 显式补全 | v2021.3 pp. 89–92 |
@@ -385,6 +426,6 @@ TCD 与 RTL 是否真正一致，最终通过 **Shared Bus Learning（动态逻�
 
 | 资料名称 | 版本与范围 | 本报告采信的页码与内容 |
 | :--- | :--- | :--- |
-| *Tessent MemoryBIST User's Manual for use with Tessent Shell* | v2023.1 (894 pp.) | pp. 314–318（Cluster 内外部硬件边界）、pp. 319–374（第 6 章 Shared Bus 架构、2×2 拼接、P2L Learning、BIRA/BISR 路径参数化与多总线并行）、pp. 445–456（Core Memory TCD）、pp. 516–536（MemoryCluster 与 Logical TCD BNF 语法）、pp. 615–624（OperationSet） |
+| *Tessent MemoryBIST User's Manual for use with Tessent Shell* | v2023.1 (894 pp.) | pp. 314–318（Cluster 内外部硬件边界）、pp. 319–374（第 6 章 Shared Bus 架构、2×2 拼接、P2L Learning、BIRA/BISR 路径参数化与多总线并行）、pp. 445–457（Core Memory TCD 与默认地址计数器说明）、pp. 516–536（MemoryCluster 与 Logical TCD BNF 语法）、pp. 615–624（OperationSet） |
 | *Tessent Shell Reference Manual* | v2023.4 (5,414 pp.) | pp. 2861–2866（`set_memory_cluster_library_generation_options` 与 `set_memory_cluster_validation_options`）、pp. 2875–2876（`set_module_matching_options` 与 `tcd_memory_*` 属性） |
 | *Tessent Shell User's Manual* | v2021.3 (806 pp.) | pp. 89–92（`-no_rtl` 门级映射、`tessent_design_*` 属性与 `add_rtl_to_gates_mapping`） |

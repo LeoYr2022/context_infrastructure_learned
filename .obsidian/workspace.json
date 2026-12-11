@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "contexts/survey_sessions/tessent_shared_bus_tcd_survey_20261209.md",
+                "file": "contexts/survey_sessions/tessent_shared_bus_tcd_rtl_mapping_20261210.md",
                 "mode": "preview",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "tessent_shared_bus_tcd_survey_20261209"
+              "title": "tessent_shared_bus_tcd_rtl_mapping_20261210"
             }
           }
         ]
@@ -83,7 +83,8 @@
       }
     ],
     "direction": "horizontal",
-    "width": 300
+    "width": 511.1862487792969,
+    "collapsed": true
   },
   "right": {
     "id": "6cb0f19eeab2a0a3",
@@ -99,7 +100,7 @@
             "state": {
               "type": "backlink",
               "state": {
-                "file": "contexts/survey_sessions/tessent_shared_bus_tcd_survey_20261209.md",
+                "file": "contexts/survey_sessions/tessent_shared_bus_tcd_rtl_mapping_20261210.md",
                 "collapseAll": false,
                 "extraContext": false,
                 "sortOrder": "alphabetical",
@@ -118,7 +119,7 @@
             "state": {
               "type": "outgoing-link",
               "state": {
-                "file": "contexts/survey_sessions/tessent_shared_bus_tcd_survey_20261209.md",
+                "file": "contexts/survey_sessions/tessent_shared_bus_tcd_rtl_mapping_20261210.md",
                 "linksCollapsed": false,
                 "unlinkedCollapsed": true
               },
@@ -161,7 +162,7 @@
             "state": {
               "type": "outline",
               "state": {
-                "file": "contexts/survey_sessions/tessent_shared_bus_tcd_survey_20261209.md",
+                "file": "contexts/survey_sessions/tessent_shared_bus_tcd_rtl_mapping_20261210.md",
                 "followCursor": true,
                 "showSearch": false,
                 "searchQuery": ""
@@ -190,9 +191,9 @@
   },
   "active": "5af1a0fcb03b996b",
   "lastOpenFiles": [
+    "contexts/survey_sessions/tessent_shared_bus_tcd_survey_20261209.md",
     "contexts/survey_sessions/tessent_shared_bus_tcd_rtl_mapping_20261210.md",
     "contexts/survey_sessions/tessent_shared_bus_article.md",
-    "contexts/survey_sessions/tessent_shared_bus_tcd_survey_20261209.md",
     "contexts/thought_review/tessent_shared_bus_tcd_retrospective_20261210.md"
   ]
 }

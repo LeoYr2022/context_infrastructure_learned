@@ -15,7 +15,7 @@
 ```bash
 git clone https://github.com/grapeot/context-infrastructure
 cd context-infrastructure
-# 用 Claude Code / OpenCode / Cursor 打开这个目录
+# 用 Codex、Claude Code、OpenCode 或 Cursor 打开仓库根目录
 ```
 
 然后：打开 [`rules/USER.md`](rules/USER.md)，填写你的基本信息。这是 ROI 最高的一步，完成后 AI 的行为立刻个性化。

@@ -1,6 +1,6 @@
 # Setup Guide: Context Infrastructure
 
-这是 AI 引导的配置指南。按步骤操作，每步完成后立刻能感受到差异。
+已有此工作区时，在 Codex 中打开含有 [AGENTS.md](AGENTS.md) 的根目录即可开始工作。会话先读入口列出的五个文件，再按任务查找规则。首次配置个人资料可从 Step 1 开始，自动生成记忆的配置见可选的 Step 3。
 
 ---
 
@@ -88,21 +88,23 @@
 ### 3a. 理解三层架构
 
 ```
-L3（全局约束）: rules/ 下所有文件 → 每次 session 被动加载
+L3（全局约束）: 读取 AGENTS.md 列出的五个文件，其他规则按索引加载
 L1/L2（动态记忆）: contexts/memory/OBSERVATIONS.md → agent 主动检索
 ```
 
-L3 你已经配置好了（Step 1）。L1/L2 需要设置 cron 自动运行。
+Codex 可以直接检索已有的 OBSERVATIONS.md。需要自动追加观察和定期提炼时，再配置下方的 OpenCode 服务及调度器。
 
 ### 3b. 配置 OpenCode Server
 
 `periodic_jobs/ai_heartbeat/` 的脚本依赖 OpenCode Server API。
 
 1. 确认本地 OpenCode Server 运行（或配置连接）
-2. 在 `periodic_jobs/ai_heartbeat/src/v0/` 检查 `opencode_client.py`（需要你自行补充，源码参考 OpenCode 文档）
-3. 测试连通性：`python3 observer.py --help`
+2. 仓库已提供 [OpenCode 客户端](periodic_jobs/ai_heartbeat/src/v0/opencode_client.py)。准备 requests、python-dotenv 及客户端读取的 OPENCODE_PASSWORD，并按本机环境填写脚本中的工作区路径和模型占位符。
+3. 从仓库根目录运行 `python periodic_jobs/ai_heartbeat/src/v0/observer.py --help` 查看参数。帮助命令只解析本地参数，实际服务调用在 3d 验证。
 
-### 3c. 配置 Cron
+### 3c. 配置调度器
+
+Windows 可在任务计划程序中以仓库根目录为起始目录，用装好依赖的 Python 分别执行 observer.py 和 reflector.py。下方为 Unix cron 示例。
 
 ```bash
 # 每日 8:00 AM 运行 observer（扫描当日变化）
@@ -174,7 +176,7 @@ A：可以用来理解系统的结构，但核心内容代表原作者的视角�
 A：✅ 标记的可以直接用。⚙️ 标记的需要替换配置（endpoint、API key、域名等）。BestPractice 类基本都可以直接用。更完整的工具型能力放在独立 public repo 里，见 [`docs/SKILL_ECOSYSTEM.md`](docs/SKILL_ECOSYSTEM.md)。
 
 **Q：observer.py 需要什么依赖？**
-A：依赖 `opencode_client.py`（OpenCode Server 的客户端封装）。这部分需要你根据自己使用的 AI agent 框架来实现或适配。
+A：仓库自带 opencode_client.py。现有实现的 Python 依赖、模型及服务配置见 3b。
 
 **Q：能用其他 AI agent（不用 OpenCode）吗？**
 A：可以。`observer.py` 的核心逻辑是构造 prompt 并调用 AI；你可以替换 `opencode_client` 为 Claude API、OpenAI API 或任何支持长对话的 AI 接口。

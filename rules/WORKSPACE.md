@@ -40,6 +40,7 @@
 - `tessent_shared_bus` → `contexts/survey_sessions/tessent_shared_bus_*` + `contexts/thought_review/tessent_shared_bus_tcd_retrospective_20261210.md`（Tessent MemoryBIST Shared Bus TCD 语法、RTL 映射与复盘）
 - `dft_article_summary_deck` → `adhoc_jobs/dft_article_summary_deck/`（基于 `pptxgenjs` + 几何审计的 DFT 专题演示稿工程）
 - `reddit_twitter_digest` → `periodic_jobs/reddit_twitter_digest/`（每 3 天 Reddit 精选书评/笑话/幽默/少量科技并通过 Typefully API 推送至 Twitter/X）
+- `ai_heartbeat` → `periodic_jobs/ai_heartbeat/`（每日 observer + 每周 reflector 记忆系统；Windows 启动步骤见目录内 `README.md`）
 
 <!-- 随着你的项目增长，在这里添加活跃项目的快捷路由 -->
 <!-- 格式：- `project-name` → `adhoc_jobs/project_name/` (说明) -->

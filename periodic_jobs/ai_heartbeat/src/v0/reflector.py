@@ -17,13 +17,19 @@ import hashlib
 import os
 import sys
 from datetime import datetime
+from pathlib import Path
 
-from opencode_client import OpenCodeClient
+from opencode_client import DEFAULT_MODEL, OpenCodeClient
 
-KNOWLEDGE_BASE = "/path/to/your/workspace/periodic_jobs/ai_heartbeat/docs/KNOWLEDGE_BASE.md"
-ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(KNOWLEDGE_BASE))))
-RULES_DIR = os.path.join(ROOT_DIR, "rules")
-CANDIDATES_PATH = os.path.join(ROOT_DIR, "contexts", "memory", "RULE_CANDIDATES.md")
+# Windows 控制台默认 GBK，回复里的 emoji 会让 print 直接抛 UnicodeEncodeError。
+for stream in (sys.stdout, sys.stderr):
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+
+ROOT_DIR = Path(__file__).resolve().parents[4]
+KNOWLEDGE_BASE = str(ROOT_DIR / "periodic_jobs" / "ai_heartbeat" / "docs" / "KNOWLEDGE_BASE.md")
+RULES_DIR = str(ROOT_DIR / "rules")
+CANDIDATES_PATH = str(ROOT_DIR / "contexts" / "memory" / "RULE_CANDIDATES.md")
 
 PROPOSE_TEMPLATE = """
 执行记忆系统的"反思"任务（提议阶段，只写候选，不改规则）。
@@ -82,42 +88,47 @@ def changed(before, after):
     return sorted(k for k in keys if before.get(k) != after.get(k))
 
 
-def run(client, title, prompt, model_id):
+def run(client, title, prompt):
     session_id = client.create_session(title)
     if not session_id:
         return None
-    client.send_message(session_id, prompt, model_id=model_id)
+    if not client.send_message(session_id, prompt):
+        print("Failed to queue the reflector prompt; see the error above.")
+        return None
     # If send_message timed out, agent may still be running; poll until done
     print("Waiting for session to complete (sync mode)...")
     client.wait_for_session_complete(session_id)
+    reply = client.get_last_assistant_text(session_id)
+    if reply:
+        print("Reflector reply:")
+        print(reply)
     return session_id
 
 
 def main():
     import argparse
     parser = argparse.ArgumentParser(description='L2 Reflector Agent')
-    parser.add_argument('--model', default='<your-model-id>',
-                        choices=['<your-model-id>'],
-                        help='Model ID to use')
+    parser.add_argument('--model', default=os.getenv('HEARTBEAT_MODEL', DEFAULT_MODEL),
+                        help='Model ID to use, e.g. azs/kimi-k3 (default: HEARTBEAT_MODEL or azs/kimi-k3)')
     parser.add_argument('--apply', action='store_true',
                         help='Merge the candidates a human has ticked into rules/ (default: only propose candidates)')
     args = parser.parse_args()
 
     model_id = args.model
     target_date = datetime.now().strftime("%Y-%m-%d")
-    client = OpenCodeClient()
+    client = OpenCodeClient(model=model_id)
 
     if args.apply:
         print(f"Applying approved candidates from {CANDIDATES_PATH} using model: {model_id}...")
         session_id = run(client, f"Heartbeat L2 Reflector Apply - {target_date}",
-                         APPLY_TEMPLATE.format(kb_path=KNOWLEDGE_BASE), model_id)
+                         APPLY_TEMPLATE.format(kb_path=KNOWLEDGE_BASE))
         print(f"Task complete (Session: {session_id}).")
         return
 
     print(f"Proposing rule candidates using model: {model_id}...")
     before = snapshot(RULES_DIR)
     session_id = run(client, f"Heartbeat L2 Reflector Propose - {target_date}",
-                     PROPOSE_TEMPLATE.format(kb_path=KNOWLEDGE_BASE, target_date=target_date), model_id)
+                     PROPOSE_TEMPLATE.format(kb_path=KNOWLEDGE_BASE, target_date=target_date))
     touched = changed(before, snapshot(RULES_DIR))
     if touched:
         print("ERROR: rules/ changed during the propose stage, which is not allowed:", file=sys.stderr)

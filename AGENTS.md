@@ -21,13 +21,13 @@ Before doing anything else:
 - **工程与代码实现**：默认主线程亲自完成，仅用户明确要求委派实现时才分派。
 - **Code / privacy / design review**：通常交独立 sub-agent 或 Antigravity CLI 获取 fresh context，主线程最终验收；轻微低风险局部变更可按比例例外。单次 review 不受多路并行门槛限制。
 
-- **广泛调研与代码库探索**：满足并行门槛时可多 sub-agent 并行；同批就绪任务用 `multi_tool_use.parallel` 同消息启动，运行时支持时默认 `background: true`，等自动完成通知，不轮询。
+- **广泛调研与代码库探索**：按并行工作流判断是否拆分，再按当前宿主提供的接口启动和等待。
 
 ## File Routing
 
 **找文件时，先查 `rules/WORKSPACE.md`，再搜索。** WORKSPACE.md 是这个 workspace 的目录索引，记录了每类内容的存放位置。绝大多数情况下查一下就能定位到目标目录，不需要全盘 glob/grep。如果发现新目录或项目没被收录，顺手更新 WORKSPACE.md。
 
-- **Windows PowerShell (`pwsh`)**：列目录用 `Get-ChildItem -Name`，不要对 `ls` 传 GNU 参数（如 `ls -la`）。
+- **Windows PowerShell**：列目录用 `Get-ChildItem -Name`。读取中文规则用 `Get-Content -Raw -Encoding utf8`，兼容 Windows PowerShell 5.1 的默认编码。
 
 ## Skills
 
@@ -43,7 +43,7 @@ Before doing anything else:
 **深度调研任务** → `rules/skills/workflow_deep_research_survey.md`
 **调用后台 Agent / 并行 Subagent** → `rules/skills/workflow_parallel_subagents.md`
 
-命中后读对应 skill 文件再执行；INDEX.md 是唯一路由源，这里不展开步骤。
+命中后读对应文件。此索引负责仓库内的工作流；Codex 会话另外列出的已安装技能，按会话提供的入口读取。
 
 ## Axioms（公理）
 
@@ -51,9 +51,11 @@ Before doing anything else:
 
 ## Sub-agent 模型路由
 
-配置入口：OpenCode 原生 `opencode.json` 的 `agent` 字段，或 `.opencode/agent(s)/*.md` agent 文件。`subagent_type` 必须是已注册 agent 名，不是模型名，也不是旧 `category`。
+Codex 会话提供协作工具时，直接调用 `collaboration.spawn_agent`。按当前工具签名提供任务名和任务说明，默认继承主线程模型。需要等待时用 `collaboration.wait_agent`。
 
-只有按 workflow 已决定委派后，才从运行时 schema 选择能力：代码库探索用 `explore`，通用调研用 `general`，专项审阅、编码、初筛与隐私能力使用当前已注册 agent。不维护固定模型或历史别名清单；路由不授予实现委派权限。
+OpenCode 的配置入口是 `opencode.json` 的 `agent` 字段或 `.opencode/agent(s)/*.md`。其 `subagent_type` 填已注册的 agent 名。
+
+在 OpenCode 中，代码库探索可选 `explore`，通用调研可选 `general`。所有宿主均遵守上文的委派边界。
 
 Antigravity CLI 是独立外部载体，不等同于 Gemini subagent。用于独立审阅或已选写作 workflow 时，先读已安装的 `ai-agent-cli` 根 skill 与 Antigravity focused skill，按当前可用模型调用。
 
@@ -66,7 +68,7 @@ Antigravity CLI 是独立外部载体，不等同于 Gemini subagent。用于独
 ## Memory System（记忆系统）
 
 三层记忆架构：
-- **L3（全局约束）**：`rules/` 下的所有文件，每次 session 被动加载
+- **L3（全局约束）**：每次会话主动读取上方 Every Session 的五个文件，再按任务打开索引指向的规则。
 - **L1/L2（动态记忆）**：`contexts/memory/OBSERVATIONS.md`，agent 主动检索
 - **自动积累**：`periodic_jobs/ai_heartbeat/` 每日 observer + 每周 reflector
 - **极简摩擦日志（防环境腐烂）**：智能体遇到脚本参数报错、文档与实际行为不符，或绕路超过 3 步才跑通某个工具时，自动将「试了什么、报了什么错、最终怎么绕过去的」追加写入 `contexts/memory/FRICTION_LOG.md`（规格见 `rules/skills/workflow_friction_log.md`）。

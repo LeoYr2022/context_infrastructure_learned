@@ -1,3 +1,21 @@
+"""Minimal OpenCode V2 server client used by the heartbeat scripts.
+
+The scripts were originally written against the V1 server API
+(`/session`, `/session/:id/message` with basic auth). OpenCode V2 moved the
+API under `/api` and split "send a message" from "wait until the agent stops",
+so this client speaks the V2 surface:
+
+- POST   /api/session                              create session
+- POST   /api/session/{id}/prompt                  queue a user message
+- POST   /api/experimental/session/{id}/wait       block until the agent stops
+- GET    /api/session/{id}/message                 read the transcript
+- DELETE /api/session/{id}                         delete the session
+
+Auth: the server prints a password at startup, or uses a stable one when
+`OPENCODE_SERVER_PASSWORD` is set in its environment. The client sends basic
+auth (`OPENCODE_USERNAME:OPENCODE_PASSWORD`) when a password is configured.
+"""
+
 import base64
 import os
 import time
@@ -7,222 +25,160 @@ import requests
 from dotenv import load_dotenv
 
 module_dir = Path(__file__).resolve().parent
-project_env_path = module_dir.parent.parent / ".env"
-legacy_env_path = module_dir.parent / ".env"
-if project_env_path.exists():
-    load_dotenv(project_env_path)
-else:
-    load_dotenv(legacy_env_path)
+# periodic_jobs/ai_heartbeat/.env (preferred) then the repo-root .env.
+heartbeat_env_path = module_dir.parent.parent / ".env"
+root_env_path = module_dir.parents[3] / ".env"
+for env_path in (heartbeat_env_path, root_env_path):
+    if env_path.exists():
+        load_dotenv(env_path, override=False)
 
-# Message timeout: agentic tasks can run 10–60+ min. Default 1 hour.
+DEFAULT_BASE_URL = "http://127.0.0.1:4096"
+DEFAULT_MODEL = "azs/kimi-k3"
+# Agent runs can take 10-60+ minutes.
 MESSAGE_TIMEOUT = int(os.getenv("OPENCODE_MESSAGE_TIMEOUT", "3600"))
+WAIT_TIMEOUT = int(os.getenv("OPENCODE_WAIT_TIMEOUT", "7200"))
+
+
+def parse_model(model):
+    """'provider/model' -> (providerID, modelID); 'model' -> (OPENCODE_PROVIDER, model)."""
+    if not model:
+        return None
+    if "/" in model:
+        provider_id, model_id = model.split("/", 1)
+        return {"providerID": provider_id, "id": model_id}
+    provider_id = os.getenv("OPENCODE_PROVIDER")
+    if not provider_id:
+        raise ValueError(
+            f"Model '{model}' has no provider prefix; set OPENCODE_PROVIDER or use 'provider/model'."
+        )
+    return {"providerID": provider_id, "id": model}
+
 
 class OpenCodeClient:
-    def __init__(self):
-        self.base_url = os.getenv("OPENCODE_BASE_URL", "http://localhost:4096")
+    def __init__(self, model=None):
+        self.base_url = os.getenv("OPENCODE_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
         self.username = os.getenv("OPENCODE_USERNAME", "opencode")
         self.password = os.getenv("OPENCODE_PASSWORD")
-
+        self.model = parse_model(model or os.getenv("HEARTBEAT_MODEL") or DEFAULT_MODEL)
         if not self.password:
-            raise ValueError("OPENCODE_PASSWORD not found in environment variables.")
+            raise ValueError(
+                "OPENCODE_PASSWORD not found. Set it in periodic_jobs/ai_heartbeat/.env "
+                "(must match the server's OPENCODE_SERVER_PASSWORD)."
+            )
 
+    def _headers(self):
         credentials = f"{self.username}:{self.password}"
         encoded = base64.b64encode(credentials.encode()).decode()
-        self.headers = {"Authorization": f"Basic {encoded}"}
+        return {
+            "Authorization": f"Basic {encoded}",
+            "Content-Type": "application/json",
+        }
 
-    def list_sessions(self):
-        """GET /session - list all sessions."""
+    def _request(self, method, path, timeout, json=None):
+        url = f"{self.base_url}{path}"
         try:
-            response = requests.get(
-                f"{self.base_url}/session",
-                headers=self.headers,
-                timeout=30,
+            response = requests.request(method, url, headers=self._headers(), json=json, timeout=timeout)
+        except requests.exceptions.RequestException as e:
+            print(f"Request failed ({method} {path}): {e}")
+            return None
+        if response.status_code == 401:
+            print(
+                "401 Unauthorized: check OPENCODE_PASSWORD matches the server's "
+                "OPENCODE_SERVER_PASSWORD (see periodic_jobs/ai_heartbeat/.env)."
             )
-            response.raise_for_status()
+            return None
+        if response.status_code >= 400:
+            print(f"Server returned {response.status_code} for {method} {path}: {response.text[:400]}")
+            return None
+        if not response.text.strip():
+            return {}
+        try:
             return response.json()
-        except Exception as e:
-            print(f"Error listing sessions: {e}")
-            return []
+        except ValueError:
+            print(f"Response JSON parse failed for {method} {path}: {response.text[:200]!r}")
+            return None
 
     def create_session(self, title):
-        try:
-            response = requests.post(
-                f"{self.base_url}/session",
-                json={"title": title},
-                headers=self.headers,
-                timeout=10
-            )
-            response.raise_for_status()
-            return response.json()['id']
-        except Exception as e:
-            print(f"Error creating session: {e}")
+        payload = {"title": title}
+        if self.model:
+            payload["model"] = self.model
+        data = self._request("POST", "/api/session", timeout=30, json=payload)
+        if not data:
             return None
+        return (data.get("data") or {}).get("id")
 
-    def _suggest_models(self, provider_id, requested_model_id, limit=5):
-        try:
-            response = requests.get(
-                f"{self.base_url}/provider",
-                headers=self.headers,
-                timeout=10,
-            )
-            response.raise_for_status()
-            payload = response.json()
-            providers = payload.get("all", [])
-            provider = next((p for p in providers if p.get("id") == provider_id), None)
-            if not provider:
-                return []
-            model_ids = list((provider.get("models") or {}).keys())
-            if requested_model_id in model_ids:
-                return [requested_model_id]
-
-            related = [m for m in model_ids if requested_model_id in m or m in requested_model_id]
-            if related:
-                return related[:limit]
-
-            stem = requested_model_id.rsplit("-", 1)[0] if "-" in requested_model_id else requested_model_id
-            related = [m for m in model_ids if stem and stem in m]
-            return related[:limit]
-        except Exception:
-            return []
-
-    def _wait_for_first_assistant_message(self, session_id, max_wait=45, poll_interval=3):
-        started = time.time()
-        while (time.time() - started) < max_wait:
-            messages = self.get_session_messages(session_id) or []
-            if any((m.get("info") or {}).get("role") == "assistant" for m in messages):
-                return True
-            time.sleep(poll_interval)
-        return False
-
-    def send_message(self, session_id, message, model_id="antigravity-gemini-3-flash", provider_id=None, agent="OpenCode-Builder"):
-        try:
-            # Auto-detect provider from model_id if not specified
-            if provider_id is None:
-                provider_id = "google"
-                if model_id == "glm-5":
-                    provider_id = "zai-coding-plan"
-                elif model_id.startswith("anthropic") or "/" in model_id:
-                    # Handle format like "anthropic/claude-sonnet-4-6"
-                    if "/" in model_id:
-                        provider_id, model_id = model_id.split("/", 1)
-                    else:
-                        provider_id = "anthropic"
-
-            payload = {
-                "parts": [{"type": "text", "text": message}],
-                "model": {
-                    "modelID": model_id,
-                    "providerID": provider_id
-                },
-                "agent": agent
-            }
-
-            response = requests.post(
-                f"{self.base_url}/session/{session_id}/message",
-                json=payload,
-                headers=self.headers,
-                timeout=MESSAGE_TIMEOUT,
-            )
-
-            if response.status_code != 200:
-                print(f"Server returned {response.status_code} Error: {response.text}")
-
-            response.raise_for_status()
-
-            if not response.text.strip():
-                has_assistant_reply = self._wait_for_first_assistant_message(session_id)
-                if has_assistant_reply:
-                    return {
-                        "status": "accepted_empty_response",
-                        "session_id": session_id,
-                    }
-
-                suggestions = self._suggest_models(provider_id, model_id)
-                print("Server returned 200 with empty response body; request was likely rejected before agent reply.")
-                print(f"Model/provider used: {provider_id}/{model_id}")
-                if suggestions and suggestions[0] != model_id:
-                    print(f"Try one of these models for provider '{provider_id}': {', '.join(suggestions)}")
-                return None
-
-            try:
-                return response.json()
-            except ValueError as e:
-                suggestions = self._suggest_models(provider_id, model_id)
-                print(f"Response JSON parse failed: {e}")
-                print(f"Model/provider used: {provider_id}/{model_id}")
-                print(f"Raw response prefix: {response.text[:200]!r}")
-                if suggestions and suggestions[0] != model_id:
-                    print(f"Try one of these models for provider '{provider_id}': {', '.join(suggestions)}")
-                return None
-        except requests.exceptions.RequestException as e:
-            if "Read timed out" not in str(e):
-                print(f"Request Exception: {e}")
-            return None
+    def send_message(self, session_id, message, model_id=None):
+        """Queue a user message. The model is chosen when the session is created."""
+        if model_id:
+            wanted = parse_model(model_id)
+            if wanted and wanted != self.model:
+                switched = self._request(
+                    "POST", f"/api/session/{session_id}/model", timeout=30, json=wanted
+                )
+                if switched is not None:
+                    self.model = wanted
+        return self._request(
+            "POST",
+            f"/api/session/{session_id}/prompt",
+            timeout=MESSAGE_TIMEOUT,
+            json={"text": message},
+        )
 
     def get_session_messages(self, session_id):
-        try:
-            response = requests.get(
-                f"{self.base_url}/session/{session_id}/message",
-                headers=self.headers,
-                timeout=10
-            )
-            response.raise_for_status()
-            return response.json()
-        except Exception as e:
-            print(f"Error getting messages: {e}")
-            return None
+        data = self._request("GET", f"/api/session/{session_id}/message", timeout=30)
+        if not data:
+            return []
+        return data.get("data") or []
 
-    def delete_session(self, session_id):
-        """DELETE /session/:id - remove session from storage (e.g. after ephemeral task completes)."""
-        try:
-            response = requests.delete(
-                f"{self.base_url}/session/{session_id}",
-                headers=self.headers,
-                timeout=10,
-            )
-            response.raise_for_status()
-            return True
-        except Exception as e:
-            print(f"Error deleting session: {e}")
-            return False
+    def get_last_assistant_text(self, session_id):
+        """Concatenate the text parts of the newest assistant message."""
+        for message in self.get_session_messages(session_id):
+            if message.get("type") != "assistant":
+                continue
+            parts = [
+                part.get("text", "")
+                for part in message.get("content") or []
+                if part.get("type") == "text"
+            ]
+            return "\n".join(p for p in parts if p).strip()
+        return ""
 
     def get_session_info(self, session_id):
-        """GET /session/:id - session metadata (e.g. status, running)."""
-        try:
-            response = requests.get(
-                f"{self.base_url}/session/{session_id}",
-                headers=self.headers,
-                timeout=10,
-            )
-            response.raise_for_status()
-            return response.json()
-        except Exception as e:
-            print(f"Error getting session info: {e}")
+        data = self._request("GET", f"/api/session/{session_id}", timeout=30)
+        if not data:
             return None
+        return data.get("data")
 
-    def wait_for_session_complete(
-        self,
-        session_id,
-        poll_interval=15,
-        max_wait=7200,
-    ):
-        """
-        Poll until session is idle. Ensures we don't start the next task before this one finishes.
-        Used when send_message times out but the agent is still running.
-        """
-        start = time.time()
-        while (time.time() - start) < max_wait:
+    def wait_for_session_complete(self, session_id, poll_interval=15, max_wait=None):
+        """Block until the agent stops. Falls back to polling if the wait route is unavailable."""
+        max_wait = max_wait or WAIT_TIMEOUT
+        url = f"{self.base_url}/api/experimental/session/{session_id}/wait"
+        try:
+            response = requests.post(url, headers=self._headers(), timeout=max_wait)
+            if response.status_code in (204, 200):
+                return True
+            if response.status_code != 404:
+                print(f"wait endpoint returned {response.status_code}; falling back to polling")
+        except requests.exceptions.RequestException as e:
+            print(f"wait endpoint failed ({e}); falling back to polling")
+
+        started = time.time()
+        while (time.time() - started) < max_wait:
             info = self.get_session_info(session_id)
             if not info:
                 time.sleep(poll_interval)
                 continue
-            # OpenCode may use "running", "status", "busy" etc.
-            running = info.get("running") or info.get("busy")
-            status = info.get("status", "")
-            if not running and status not in ("running", "busy"):
+            if info.get("outcome"):
                 return True
-            elapsed = int(time.time() - start)
-            print(f"  ... session still running ({elapsed}s elapsed), polling in {poll_interval}s")
+            busy = (info.get("time") or {}).get("busy")
+            if not busy:
+                return True
+            elapsed = int(time.time() - started)
+            print(f"  ... session still running ({elapsed}s elapsed)")
             time.sleep(poll_interval)
-        print(f"  wait_for_session_complete: max_wait {max_wait}s exceeded")
+        print(f"wait_for_session_complete: max_wait {max_wait}s exceeded")
         return False
+
+    def delete_session(self, session_id):
+        result = self._request("DELETE", f"/api/session/{session_id}", timeout=30)
+        return result is not None

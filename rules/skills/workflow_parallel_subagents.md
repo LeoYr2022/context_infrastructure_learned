@@ -74,7 +74,11 @@ Code / privacy / design review 通常交独立 subagent 或 Antigravity CLI 获�
 
 不要把 overlap 理解成重复劳动。好的 overlap 是让相邻 agent 在最容易出错的边界区域共同覆盖，例如官方 claim 和独立证据的交界、模块接口、数据口径、反对意见。
 
-### 2. 并行启动
+### 2. 按宿主启动
+
+**Codex**：会话提供协作工具时，直接调用 `collaboration.spawn_agent`，用 `task_name` 和 `message` 描述任务。按可用槽位派发独立任务。追加信息用 `collaboration.send_message`，收到完成通知后核验结果；主线程没有其他工作且仍需子任务结果时，用 `collaboration.wait_agent` 等待。本节以下调用示例、task_id 和模型别名仅适用于对应的 OpenCode 接口。
+
+#### OpenCode
 
 **以运行时 schema 为准。** 核对 `functions.task`、目标 agent 与参数是否可用；缺少工具或指定能力时说明边界，不编造调用或静默切模型。单次 review 直接调用；同批多个就绪任务用 `multi_tool_use.parallel` 同消息启动。
 
@@ -266,7 +270,7 @@ Code / privacy / design review 通常交独立 subagent 或 Antigravity CLI 获�
 
 ## 模型路由与指定模型
 
-当前工具 schema 只暴露 `task(subagent_type=...)`，不暴露 `category` 或 `load_skills`。不要把旧环境的 category 路由照搬到当前 OpenCode 工具调用里。
+下述模型路由示例适用于提供 `task(subagent_type=...)` 的 OpenCode 会话。Codex 按第 2 节使用本会话协作工具及其可用模型。
 
 可用 subagent 类型以运行时 schema 为准，不维护固定或历史模型清单；外部 CLI 按其已安装 skill 查询当前模型。
 

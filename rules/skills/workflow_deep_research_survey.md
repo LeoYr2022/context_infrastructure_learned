@@ -141,7 +141,7 @@ External mode 选定后，还需要回答一个更根本的问题：**这件事�
 
 **启动 Sub-agent**:
 
-同时启动 3-5 个 sub-agent，每个负责一个维度。使用 `multi_tool_use.parallel` 包多个 `functions.task` 调用，具体调用方式见 `workflow_parallel_subagents.md`。默认用 `general`；低成本初筛可用 `cheap_glm`；高隐私材料用 `private_ds4`；需要 zero-data-retention 云模型时按任务强度选择 `ollama_kimi` 或 `ollama_deepseek_pro`；复杂判断或最终 QA 用 `reasoning_gpt`。
+按维度拆分调研，依据当前宿主的并发容量分批启动。Codex 和 OpenCode 的调用方式见[并行 Subagent 工作流](./workflow_parallel_subagents.md)。有模型或隐私要求时，先核实当前运行环境可提供对应能力。
 
 ```json
 {

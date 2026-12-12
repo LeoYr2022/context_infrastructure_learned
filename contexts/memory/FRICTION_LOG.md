@@ -74,3 +74,17 @@
 - **报了什么错**: 部分 Circle 页面返回 0 条可读行，Windows Shell 直连报套接字访问不允许。部分作者 Raw 镜像也未返回正文。
 - **最终怎么绕过去的**: 用内置 web 搜索的社区快照确认近期标题，以学院公开全文索引补齐标题，再从社区原帖、学院镜像或作者原站核对正文。
 - **修复记录**: 2026-12-11 已将 Circle/受限社区降级核验路径沉淀至 `rules/skills/workflow_deep_research_survey.md` 常见陷阱表
+
+### 2026-12-12 | ai_heartbeat / OpenCode V1→V2 server API | [resolved]
+- **触发类型**: 文档与实际行为不符
+- **试了什么**: 直接运行 `observer.py`，其 `opencode_client.py` 按 V1 端点构造请求：`/session`、`/session/:id/message`，并用 `OPENCODE_API_URL` 配置地址
+- **报了什么错**: 本机 OpenCode 2.4.2 的 server 只有 `/api/session`、`/api/session/:id/prompt`、`/api/experimental/session/:id/wait` 等 V2 路由；V1 路由不存在，且 `.env.example` 里的 `OPENCODE_API_URL` 与代码读取的 `OPENCODE_BASE_URL` 不一致
+- **最终怎么绕过去的**: 重写 `periodic_jobs/ai_heartbeat/src/v0/opencode_client.py` 为 V2 路由（创建会话 → prompt 入队 → wait → 读消息），补 `periodic_jobs/ai_heartbeat/.env.example`，并同步修正根 `.env.example`
+- **修复记录**: 2026-12-12 已更新客户端与 `periodic_jobs/ai_heartbeat/README.md`
+
+### 2026-12-12 | ai_heartbeat / OpenCode server 随机密码 | [resolved]
+- **触发类型**: 绕路>3步
+- **试了什么**: `opencode serve --port 4096` 后，用 `.env` 里自拟的密码访问 `/api/info`
+- **报了什么错**: `401 Unauthorized`；不带参数启动时 server 每次随机生成密码并打印到 stdout，客户端固定密码无法复用
+- **最终怎么绕过去的**: 启动前设置环境变量 `OPENCODE_SERVER_PASSWORD`，server 使用该固定密码；`start_server.ps1` 自动从 `.env` 注入，保证客户端与服务端一致
+- **修复记录**: 2026-12-12 已写入 `periodic_jobs/ai_heartbeat/start_server.ps1` 与 README

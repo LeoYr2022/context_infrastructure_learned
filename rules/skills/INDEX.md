@@ -19,7 +19,7 @@
 ### Tier 1: 核心（clone 后即可开始）
 - ✅ Rules 框架（SOUL/USER/COMMUNICATION/WORKSPACE）— 填写即用
 - ✅ Skills 框架（本目录）— 填写即用
-- ✅ 三层记忆系统 — 需配置 OpenCode + cron
+- ✅ 记忆检索 — 按目录直接读取已有观察。自动生成观察需要配置 OpenCode 服务和调度器。
 
 ### Tier 2: 扩展（需要额外配置）
 - ⚙️ Semantic Search — 需要 LLM Studio 或 OpenAI API
@@ -54,7 +54,7 @@
 特定任务的完整工作流程。
 
 - [Astra Coordinator / PI 工作流](./workflow_astra_coordinator.md) — 仅当实际主模型为 GPT-6 Astra 且用户明确请求 coordinator 或 PI 时激活；按可胜任最低总成本委派，主线程最终验收。触发词："astra coordinator"、"coordinator"、"PI"
-- [并行 Subagent 工作流](./workflow_parallel_subagents.md) ✅ — 独立 review、并行调研探索与实现委派边界；同批就绪任务同消息启动，支持时默认 `background: true`
+- [并行 Subagent 工作流](./workflow_parallel_subagents.md) ✅ — 独立审阅、调研拆分与实现委派边界，含 Codex 和 OpenCode 的调用方式。
 - [极简摩擦日志（防环境腐烂）](./workflow_friction_log.md) ✅ — 遇脚本参数报错、文档与实际行为不符或绕路 >3 步时，自动追加记录「试了什么、报了什么错、怎么绕过去」至 `contexts/memory/FRICTION_LOG.md`，支持每周 10 分钟复盘
 - [Workflow Watchdog](./workflow_watchdog.md) — 阶段预算、超时留证与有界恢复；原生后台任务遵守自动完成与 no-poll 约束，不用定时巡检绕过。触发词："watchdog"、"workflow 卡住"、"等待预算"
 - [深度调研工作流](./workflow_deep_research_survey.md) ✅ — 基于多 Agent 并行检索与交叉验证的深度信息采集流程（Phase 1-3）

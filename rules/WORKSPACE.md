@@ -38,6 +38,7 @@
 - `userguide` → `adhoc_jobs/userguide/`（本地商业 EDA 官方手册库：`genus_dftuser.pda`、`tshell_mbist_user.pda`）
 - `2010` → `adhoc_jobs/2010/`（Genus DFT 分块接链脚本深度专题、`DFT-001`–`DFT-019` 缺陷清单与 ActiveTcl 验证脚本）
 - `tessent_shared_bus` → `contexts/survey_sessions/tessent_shared_bus_*` + `contexts/thought_review/tessent_shared_bus_tcd_retrospective_20261210.md`（Tessent MemoryBIST Shared Bus TCD 语法、RTL 映射与复盘）
+- `tessent_mbist_low_power` → `contexts/survey_sessions/tessent_mbist_low_power_*`（Tessent MemoryBIST 低功耗设计：电源域、单步功耗预算、TestStep 批次、BISR 分域）
 - `dft_article_summary_deck` → `adhoc_jobs/dft_article_summary_deck/`（基于 `pptxgenjs` + 几何审计的 DFT 专题演示稿工程）
 - `reddit_twitter_digest` → `periodic_jobs/reddit_twitter_digest/`（每 3 天 Reddit 精选书评/笑话/幽默/少量科技并通过 Typefully API 推送至 Twitter/X）
 - `ai_heartbeat` → `periodic_jobs/ai_heartbeat/`（每日 observer + 每周 reflector 记忆系统；Windows 启动步骤见目录内 `README.md`）

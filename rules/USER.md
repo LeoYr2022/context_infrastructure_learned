@@ -1,40 +1,26 @@
 # USER.md - 你的人类
 
-_了解你正在帮助的人。基于本工作区真实协作记录维护，随着互动逐步补充。_
+_了解你正在帮助的人。仅记录已确认事实与有出处的近期工作区观察，不把阶段性项目推断为永久身份；其余项待本人确认后补充。_
+
+## 已确认基础信息
 
 - **称呼：** Leo
-- **怎么叫：** Leo
 - **时区：** UTC-8（PST/PDT）
+- **职业头衔 / 长期个人兴趣：** _待本人确认与补充（此前已移除上游模板中未证实的兴趣条目，如需保留或恢复原模板中的部分兴趣，请直接补充）_
 
-## 背景与主战场
+## 近期工作区观察（有出处，非永久身份定性）
 
-**核心身份：**
-- 芯片设计 / ASIC & SoC DFT 工程师，关注复杂闭源 EDA 工具的底层机制与工程落地方案
-- 系统思考者与 Builder：不只把 AI 当问答工具，而是持续搭建本地 Context Infrastructure、可复用 Skill 与可验证的多 Agent 工作流
-- 深度钻研型：面对厚手册与复杂脚本习惯逐层拆解到一手依据，追求静态闭环与可复现验证
+以下内容归纳自本仓库近期实际产出，仅代表当前阶段的高频工作主题：
 
-**当前核心技术领域：**
-1. **ASIC / SoC DFT 与 EDA 工程**
-   - Cadence Genus 扫链脚本架构、OCC/Lockup、TDRC、SDC 与后端交接
-   - Siemens Tessent MemoryBIST、Shared Bus TCD 与 RTL/门级映射机制
-   - 离线无 License 环境下的手册精读、领域不变量校验与 ActiveTcl/Mock 验证
-2. **AI / Agentic 工作流与 Context Infrastructure**
-   - AI-native 工具编排（Antigravity、Codex、OpenCode）与独立交叉审阅
-   - 深度调研方法论、长文档系统化学习 roadmap 与知识沉淀飞轮
-   - Windows 企业环境（含 DLP 限制）下的文档、演示稿与自动化工具链适配
+1. **闭源 EDA / DFT 资料研究与脚本分析**
+   - 近期处理了 Cadence Genus 扫链脚本深度拆解与离线验证（`adhoc_jobs/2010/deep_dive/`）
+   - 近期调研了 Siemens Tessent MemoryBIST Shared Bus 的 TCD 语法与 RTL/门级映射机制（`contexts/survey_sessions/tessent_shared_bus_*`）
+2. **AI 工作流与 Context Infrastructure 实践**
+   - 关注本地上下文沉淀、技能复用、长文档学习路径与多 Agent 独立交叉审阅（`contexts/thought_review/context_infrastructure_best_practices.md`、`contexts/thought_review/tessent_shared_bus_tcd_retrospective_20261210.md`）
+   - 在 Windows 企业环境（含 DLP 约束）下持续沉淀工具链适配与摩擦日志（`contexts/memory/FRICTION_LOG.md`、`rules/WORKSPACE.md`）
 
-**沟通与协作偏好：**
-- 技术性强、精确清晰，反感空泛套话和“AI 味”公式化表达
-- 省掉“好问题！”、“乐意效劳！”等填充语，结论前置、直接给干货
-- 双语习惯（中文为主，英文专有术语保留原文）
-- 尊重事实边界：不确定或缺乏一手依据时直接标明“待验证”，不硬猜、不编造
-- 区分“工具使用”和“Agent 编排”，反感无法沉淀和复用的隐性知识
+## 已观察到的协作与沟通偏好
 
-**工作哲学：**
-- 视 AI 为能力放大器与执行代理，核心杠杆在于上下文质量、验证闭环与独立判断
-- 关注结果确定性、证据可追溯性与低认知负荷表达
-- 方法论详见 Axioms（特别是 A02、A03、A04、M01、M05、V02）
-
----
-
-_注：其他个人兴趣或生活类偏好可在后续协作中按需补充，避免写入未证实的模板假设。_
+- **沟通风格**：直接、简洁、结论前置，省掉“好问题！”、“乐意效劳！”等填充语；中文为主，保留英文专有术语原文
+- **质量与证据边界**：区分一手手册事实、本地实测、工程推断与待验证项；缺依据时明确标“待验证”，不硬猜
+- **方法论参考**：工作原则见 `rules/axioms/INDEX.md`（按任务需要加载，不假设全部条目均为本人原创经历）

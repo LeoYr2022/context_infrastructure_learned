@@ -68,8 +68,9 @@
 - **最终怎么绕过去的**: 改用 Node.js `pptxgenjs` 在内存中直接生成 OOXML `.pptx`（不读取磁盘 `.pptx` 模板），搭配 `layout_manifest.json` + PIL `msyh.ttc` / `consola.ttf` 几何审计，并用 PowerPoint COM 只读打开核验页数与图表对象。
 - **修复记录**: 2026-12-03 已沉淀至 `rules/skills/bestpractice_windows_presentations_and_slides.md`、`rules/skills/INDEX.md` 与 `rules/WORKSPACE.md`（同步移除 `python-pptx` 默认推荐）
 
-### 2026-12-06 | Knowledge Bank 公开网页抓取 | [open]
+### 2026-12-06 | Knowledge Bank 公开网页抓取 | [resolved]
 - **触发类型**: 环境访问 / 绕路>3步
 - **试了什么**: 内置 web 直接打开社区入口及部分原帖，测试使用 PowerShell Invoke-WebRequest 获取公开索引。
 - **报了什么错**: 部分 Circle 页面返回 0 条可读行，Windows Shell 直连报套接字访问不允许。部分作者 Raw 镜像也未返回正文。
 - **最终怎么绕过去的**: 用内置 web 搜索的社区快照确认近期标题，以学院公开全文索引补齐标题，再从社区原帖、学院镜像或作者原站核对正文。
+- **修复记录**: 2026-12-11 已将 Circle/受限社区降级核验路径沉淀至 `rules/skills/workflow_deep_research_survey.md` 常见陷阱表

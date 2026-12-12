@@ -85,6 +85,7 @@
 - [面试评估框架](./bestpractice_interview_evaluation.md) ✅ — Trait > Skill、AI 作弊识别、技术深度探测
 - [Markdown 转 HTML 最佳实践](./bestpractice_markdown_html_conversion.md) ✅
 - [Windows 演示文稿生成与验收规范](./bestpractice_windows_presentations_and_slides.md) ✅ — Windows + 企业 DLP 环境下生成与验收 PPTX / Presentations / Google Slides 的工具路由与已知陷阱（`pptxgenjs` 替代 `python-pptx`、禁用 COM 导图、finalizer 参数、Google Slides API 字段与 Windows 分块 PDF 渲染）。触发词："PPTX"、"PowerPoint"、"Presentations"、"Google Slides"、"pptxgenjs"、"python-pptx"、"finalizer"
+- [闭源 EDA 脚本与手册离线分析规范](./bestpractice_eda_offline_analysis.md) ✅ — 无商业 EDA License 环境下的 Genus/Tessent 脚本审计与手册核验最佳实践（`.pda` PDF 检索、五类证据分层、ActiveTcl/Mock 验证、领域不变量优先与缺陷编号）。触发词："Genus"、"Tessent"、"DFT"、"扫链"、"TCD"、"SDC"、"MBIST"、".pda 手册"
 - [PDF 转 Markdown](./bestpractice_pdf_to_markdown.md) ✅ — 默认用 Docling，避免 PDF 场景下 MarkItDown / PyMuPDF4LLM / Marker 的质量或许可问题
 - [时间敏感信息验证](./bestpractice_temporal_info_verification.md) ✅ — 验证可能超出 knowledge cutoff 的信息
 - [分阶段工作法](./bestpractice_staged_approach.md) ✅ — 「隔离-处理-验证」闭环，破坏性操作前 Dry Run

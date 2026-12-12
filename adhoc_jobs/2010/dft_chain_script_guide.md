@@ -1,7 +1,7 @@
 # `dft_chain_sys_top_wrap_2010.tcl` 解读（v2，已按独立审查修订）
 
-- 脚本：[dft_chain_sys_top_wrap_2010.tcl](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl)（511 行）
-- 文档：[genus_dftuser.pda](file:///d:/context-infrastructure/adhoc_jobs/2010/doc/genus_dftuser.pda) = *Genus Design for Test Guide, Product Version 22.1 (Aug 2023)*。PDF 物理页码与页脚页码一致，下文 `p.xxx` 即此页码。
+- 脚本：[dft_chain_sys_top_wrap_2010.tcl](./scr/dft_chain_sys_top_wrap_2010.tcl)（511 行）
+- 文档：[genus_dftuser.pda](../userguide/genus_dftuser.pda) = *Genus Design for Test Guide, Product Version 22.1 (Aug 2023)*。PDF 物理页码与页脚页码一致，下文 `p.xxx` 即此页码。
 - 审查记录：`tmp/review_2010/review_report.md`
 
 > [!CAUTION]
@@ -147,7 +147,7 @@ $$S_{new} = S_{orig} \lor \neg(\text{bist\_mode} \lor \text{scan\_mode})$$
 
 ## 5. 踩坑与风险清单（统一编号 `DFT-001`–`DFT-019`，按性质四分类）
 
-> 各深度专题与总索引均引用下方统一编号及定性；完整测试与实机状态见 [verification_log.md](file:///d:/context-infrastructure/adhoc_jobs/2010/deep_dive/verification_log.md)。
+> 各深度专题与总索引均引用下方统一编号及定性；完整测试与实机状态见 [verification_log.md](./deep_dive/verification_log.md)。
 
 > [!CAUTION]
 > **一、确定性错误（静态语法或代码逻辑可 100% 证实）**

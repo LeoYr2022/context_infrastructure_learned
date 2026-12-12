@@ -1,7 +1,7 @@
 # Genus DFT 阶段 A：OCC 抽象段与 Lockup/Skew 机制深度拆解
 
 > [!NOTE]
-> 本文拆解 [dft_chain_sys_top_wrap_2010.tcl](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl) 阶段 A（`L10–85`）与相关清理逻辑（`L326–335`），手册证据全部核自 *Genus Design for Test Guide (v22.1, Aug 2023)*（物理页码等于印刷页码 `p.xxx`）。凡手册原文未明确记载、结合芯片工程与 Tessent 约定推导的内容，均显式标注为工程推断。
+> 本文拆解 [dft_chain_sys_top_wrap_2010.tcl](../scr/dft_chain_sys_top_wrap_2010.tcl) 阶段 A（`L10–85`）与相关清理逻辑（`L326–335`），手册证据全部核自 *Genus Design for Test Guide (v22.1, Aug 2023)*（物理页码等于印刷页码 `p.xxx`）。凡手册原文未明确记载、结合芯片工程与 Tessent 约定推导的内容，均显式标注为工程推断。
 
 ## 核心结论速览
 
@@ -131,7 +131,7 @@ flowchart TD
 
 ## 3. 阶段 A 代码逐行剖析与对比修复方案
 
-以下四处缺陷均位于 [dft_chain_sys_top_wrap_2010.tcl](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl) 阶段 A（`L10–82`），按风险与代码行序逐一拆解。
+以下四处缺陷均位于 [dft_chain_sys_top_wrap_2010.tcl](../scr/dft_chain_sys_top_wrap_2010.tcl) 阶段 A（`L10–82`），按风险与代码行序逐一拆解。
 
 ### 3.1 `L12–16`：`u_aon_top` 分支越界抓取全芯片 OCC
 
@@ -203,7 +203,7 @@ if { [string match u_aon_top ${inst_n}] } {
 ```
 
 *   **`DFT-011`（设计意图待确认）**：参照脚本内部旧版注释 `L179–180`（分别断开 `edt_scan_in[$i]` 和 `edt_scan_out[$i]`），`L31` 仅断开了 `edt_scan_out[0]` 而未断开 `edt_scan_in[0]`。是否必须双端断开取决于接入 Genus 前上游网表 `edt_scan_in[0]` 是否存在既有连接，不可一概判定为必现错误。
-*   **`DFT-006`（工具行为待验证，标准 Tcl 8.6 已复现）**：`L31–32` 裸写了 `$edt_ins($name)/edt_scan_out[0]` 与 `$edt_ins($name)/edt_scan_in[0]`。在标准 ActiveTcl 8.6 中，`[0]` 会触发命令替换并报 `invalid command name "0"`。Genus 22.1 手册示例混用了 `{in[0]}`（`p.355`）与裸写 `P_in[$i]`，Genus 是否内置总线索引拦截仍待实机确认；采用 `format` 构造引脚名在标准 Tcl 中已实测通过（见 [verify_tcl_fixes.tcl](file:///d:/context-infrastructure/adhoc_jobs/2010/deep_dive/verify_tcl_fixes.tcl) Suite 3）。
+*   **`DFT-006`（工具行为待验证，标准 Tcl 8.6 已复现）**：`L31–32` 裸写了 `$edt_ins($name)/edt_scan_out[0]` 与 `$edt_ins($name)/edt_scan_in[0]`。在标准 ActiveTcl 8.6 中，`[0]` 会触发命令替换并报 `invalid command name "0"`。Genus 22.1 手册示例混用了 `{in[0]}`（`p.355`）与裸写 `P_in[$i]`，Genus 是否内置总线索引拦截仍待实机确认；采用 `format` 构造引脚名在标准 Tcl 中已实测通过（见 [verify_tcl_fixes.tcl](./verify_tcl_fixes.tcl) Suite 3）。
 
 </details>
 
@@ -304,7 +304,7 @@ set_db ui_respects_preserve true
 
 </details>
 
-**对比修复代码（字面路径匹配与 24 种全排列已通过 ActiveTcl 8.6.13 实测，对象基数/两阶段门禁已通过 Mock 测试，见 [verify_tcl_fixes.tcl](file:///d:/context-infrastructure/adhoc_jobs/2010/deep_dive/verify_tcl_fixes.tcl) Suite 1–2；Genus 实机未测）：**
+**对比修复代码（字面路径匹配与 24 种全排列已通过 ActiveTcl 8.6.13 实测，对象基数/两阶段门禁已通过 Mock 测试，见 [verify_tcl_fixes.tcl](./verify_tcl_fixes.tcl) Suite 1–2；Genus 实机未测）：**
 
 ```tcl
 # 辅助函数：规范化路径 + 字面层次段列表比较（彻底避免 string match 把 [0] 解释为 glob 字符类）

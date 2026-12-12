@@ -1,17 +1,17 @@
 # 阶段 E/F/G 深度拆解：网表清理、TCK 测试点、BIST SDC 与后端交接
 
-- **分析对象**：[dft_chain_sys_top_wrap_2010.tcl](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L285-L511)（重点关注 `L285–L511`，对照 `L18`、`L49–L60`、`L115–L117`）
-- **基线参照**：[dft_chain_script_guide.md](file:///d:/context-infrastructure/adhoc_jobs/2010/dft_chain_script_guide.md) 与 *Genus Design for Test Guide, Product Version 22.1 (Aug 2023)*（下文以 `p.xxx` 标示物理页码）
+- **分析对象**：[dft_chain_sys_top_wrap_2010.tcl](../scr/dft_chain_sys_top_wrap_2010.tcl#L285-L511)（重点关注 `L285–L511`，对照 `L18`、`L49–L60`、`L115–L117`）
+- **基线参照**：[dft_chain_script_guide.md](../dft_chain_script_guide.md) 与 *Genus Design for Test Guide, Product Version 22.1 (Aug 2023)*（下文以 `p.xxx` 标示物理页码）
 - **事实边界声明**：文中所有标注 `手册 p.xxx` 的机制均核对自 *Genus Design for Test Guide* 原文；涉及 Genus 通用综合命令（如 `remove_assigns`、`delete_unloaded_undriven`、`change_name`）、STA/SDC 语义（`CPR`、`set_clock_groups`）及 Stylus CUI 行为差异的结论均属**工程推断**，且**未在 Genus 实机环境中执行验证**。
 
 ## 核心结论速览
 
 | 阶段与行号 | 核心问题 / 发现 | 统一编号与性质分类 | 关键影响 |
 |---|---|---|---|
-| 阶段 E [L285–L336](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L285-L336) | `u_tessent_persistent_cell_*` 两轮删除重叠；未连入链父 OCC `scan_in` 静默接常数 `1` | `DFT-018`（工程优化建议）、`DFT-013`（设计意图待确认） | 可能误删时序锚点单元，或掩盖父 OCC 漏连与 TDRC 失败 |
-| 阶段 E [L338–L367](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L338-L367) | 三级 test point 拓扑为 $S_{\text{new}} = S_{\text{orig}} \lor \neg(\text{bist\_mode} \lor \text{scan\_mode})$；`L348`/`L356` 未取 `.name` 且 `-name` 固定 | 拓扑由手册 `p.228–229` 证实；`DFT-007`（工具行为待验证） | `inst:` 句柄拼接是否受 Genus 接受待实机确认；多 `tck_mux` 实例存在命名冲突风险 |
-| 阶段 F [L389–L444](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L389-L444) | `bist_brc.sdc` 生成器存在 4 处缺陷，且在导出 SDC 之后执行 `change_name` 清洗 `[ ]` | `DFT-004`（确定性错误）、`DFT-019`（工程优化建议） | 缺时钟/多源/0 分支输出非法或歧义 SDC；`change_name` 可能破坏引脚名映射 |
-| 阶段 G [L448–L511](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L448-L511) | `L456` 多实例触发 `suspend`；`L502`/`L510` 用 `-if .name==$module` 恢复模块保护 | `DFT-019`（工程优化建议）、`DFT-008`（工具行为待验证）、`DFT-014`（设计意图待确认） | 批处理挂起；`.name` 带 `<design>/` 前缀可能导致 18 类时钟模块恢复保护落空（待实机验证） |
+| 阶段 E [L285–L336](../scr/dft_chain_sys_top_wrap_2010.tcl#L285-L336) | `u_tessent_persistent_cell_*` 两轮删除重叠；未连入链父 OCC `scan_in` 静默接常数 `1` | `DFT-018`（工程优化建议）、`DFT-013`（设计意图待确认） | 可能误删时序锚点单元，或掩盖父 OCC 漏连与 TDRC 失败 |
+| 阶段 E [L338–L367](../scr/dft_chain_sys_top_wrap_2010.tcl#L338-L367) | 三级 test point 拓扑为 $S_{\text{new}} = S_{\text{orig}} \lor \neg(\text{bist\_mode} \lor \text{scan\_mode})$；`L348`/`L356` 未取 `.name` 且 `-name` 固定 | 拓扑由手册 `p.228–229` 证实；`DFT-007`（工具行为待验证） | `inst:` 句柄拼接是否受 Genus 接受待实机确认；多 `tck_mux` 实例存在命名冲突风险 |
+| 阶段 F [L389–L444](../scr/dft_chain_sys_top_wrap_2010.tcl#L389-L444) | `bist_brc.sdc` 生成器存在 4 处缺陷，且在导出 SDC 之后执行 `change_name` 清洗 `[ ]` | `DFT-004`（确定性错误）、`DFT-019`（工程优化建议） | 缺时钟/多源/0 分支输出非法或歧义 SDC；`change_name` 可能破坏引脚名映射 |
+| 阶段 G [L448–L511](../scr/dft_chain_sys_top_wrap_2010.tcl#L448-L511) | `L456` 多实例触发 `suspend`；`L502`/`L510` 用 `-if .name==$module` 恢复模块保护 | `DFT-019`（工程优化建议）、`DFT-008`（工具行为待验证）、`DFT-014`（设计意图待确认） | 批处理挂起；`.name` 带 `<design>/` 前缀可能导致 18 类时钟模块恢复保护落空（待实机验证） |
 
 ---
 
@@ -195,7 +195,7 @@ if {[llength $tp_insts]} {
 | 缺陷 3：`L424`、`L431` | `-name 'clk_bist_...'` 在双引号内带单引号，且两组命名分别用 `${vars(design)}` 与 `${vars(design,prefix)}` 不一致 | 单引号保留为字面字符写入 SDC 引发语法或命名异常 | 去掉单引号，统一使用 `${vars(design,prefix)}` 构造组名 |
 | 缺陷 4：`L416` | `-source [vname [get_property [get_clocks $cksrc] sources]]` 输出裸路径字符串（对比 `L418` 用 `[get_pins ...]`） | SDC 中 `-source` 缺少 `[get_ports ...]` / `[get_pins ...]` 包装；若多源时钟返回多个对象更会触发多参数语法错 | 按 `sources` 返回对象类型分类，分别包装为 `[get_ports ...]` 或 `[get_pins ...]`（若为多源取对应主源或封装为列表） |
 
-完整修复生成器参考（Legacy UI 环境下；多 pin 守恒、`NO_CLOCK`/`NO_SOURCE`/`MULTI_SOURCE` 分类及总线方括号安全引用已通过 Mock + ActiveTcl 8.6.13 实测，见 [verify_tcl_fixes.tcl](file:///d:/context-infrastructure/adhoc_jobs/2010/deep_dive/verify_tcl_fixes.tcl) Suite 3；Genus/STA 实机未测；建议置于 `L440–442 change_name` 之后执行）：
+完整修复生成器参考（Legacy UI 环境下；多 pin 守恒、`NO_CLOCK`/`NO_SOURCE`/`MULTI_SOURCE` 分类及总线方括号安全引用已通过 Mock + ActiveTcl 8.6.13 实测，见 [verify_tcl_fixes.tcl](./verify_tcl_fixes.tcl) Suite 3；Genus/STA 实机未测；建议置于 `L440–442 change_name` 之后执行）：
 
 ```tcl
 set bist_brc_fh [open $vars(OUTPUT_dir)/bist_brc.sdc w]

@@ -1,6 +1,6 @@
 # Genus DFT 阶段 B/C/D 深度拆解：TDRC、分块隔离、Fixed Segment 与多电源域
 
-> 依据脚本：[dft_chain_sys_top_wrap_2010.tcl](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L88-L283)（L88–283）
+> 依据脚本：[dft_chain_sys_top_wrap_2010.tcl](../scr/dft_chain_sys_top_wrap_2010.tcl#L88-L283)（L88–283）
 > 参考手册：*Genus Design for Test Guide, Product Version 22.1*（下称手册，`p.xxx` 对应印刷页码与物理页码）
 > 口径约定：标注 `p.xxx` 的内容经手册原文证实；标注 `[工程推断]` 的内容基于网表工程规律与脚本上下文推演，未经 Genus 实机运行验证。
 
@@ -8,10 +8,10 @@
 
 阶段 B/C/D 完成从非扫描映射网表到分块扫描链缝合的全部核心动作，其控制流围绕四条主线展开：
 
-1. **TDRC 闭环与扫描替换（阶段 B，[L88-L135](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L88-L135)）**：脚本关闭顶层测试时钟自动识别，避免 OCC 架构下的时钟域分裂；随后以 `check_dft_rules` 的 `.dft_status` 判定结果作为唯一准入门槛，仅释放通过检查的寄存器 `preserve` 属性并调用 Legacy 兼容命令 `replace_scan` 完成全芯片扫描触发器替换。
-2. **分块 `dft_dont_scan` 隔离与三次覆写（阶段 C/D，[L139-L277](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L139-L277)）**：利用 `dft_dont_scan` 的层级向下继承与局部 `false` 覆盖特性，把每次 `connect_scan_chains -incremental` 的可见寄存器严格收束到单个 EDT 所属模块；每次放开当前块后立即重新加载 `dft_dontscan.<design>.tcl`（[L172](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L172)），重新钉死块内免扫例外。
-3. **时钟分频/门控集中约束与风险（[L200-L216](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L200-L216)、[L259-L261](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L259-L261)）**：脚本把当前块内五类时钟控制子模块全部捆绑成单条 `define_scan_fixed_segment`，在 scanDEF 中形成 `ORDERED` 段以阻止后续 P&R 打散；但跨多时钟域或混合时钟沿捆绑存在触发 `[DFT-404]` 报错与拉长单链的风险。
-4. **未启用多电源域直切与分项问题归类**：[L219-L250](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L219-L250) 注释掉的 `##x-: todo` 代码试图在单 EDT 覆盖四电源域的 `sys_top_wrap` 场景下用 `-elements + -chains` 按比例链号隔离电源域；阶段 C 问题按统一总表归类为：**确定性错误**（`DFT-001` L162 `ture`、`DFT-002` L191–192 重复断 `edt_scan_out`、`DFT-003` L155–164 裸字符串与漏 `bg_chain`）、**工具行为待验证**（`DFT-006` 方括号解析、`DFT-009` L255 `-chains` 通配符）、**设计意图待确认**（`DFT-012` `sys_top` 分支 BAP 放开）与**工程优化建议**（`DFT-017` `append` 拼接与跨时钟域评估）。
+1. **TDRC 闭环与扫描替换（阶段 B，[L88-L135](../scr/dft_chain_sys_top_wrap_2010.tcl#L88-L135)）**：脚本关闭顶层测试时钟自动识别，避免 OCC 架构下的时钟域分裂；随后以 `check_dft_rules` 的 `.dft_status` 判定结果作为唯一准入门槛，仅释放通过检查的寄存器 `preserve` 属性并调用 Legacy 兼容命令 `replace_scan` 完成全芯片扫描触发器替换。
+2. **分块 `dft_dont_scan` 隔离与三次覆写（阶段 C/D，[L139-L277](../scr/dft_chain_sys_top_wrap_2010.tcl#L139-L277)）**：利用 `dft_dont_scan` 的层级向下继承与局部 `false` 覆盖特性，把每次 `connect_scan_chains -incremental` 的可见寄存器严格收束到单个 EDT 所属模块；每次放开当前块后立即重新加载 `dft_dontscan.<design>.tcl`（[L172](../scr/dft_chain_sys_top_wrap_2010.tcl#L172)），重新钉死块内免扫例外。
+3. **时钟分频/门控集中约束与风险（[L200-L216](../scr/dft_chain_sys_top_wrap_2010.tcl#L200-L216)、[L259-L261](../scr/dft_chain_sys_top_wrap_2010.tcl#L259-L261)）**：脚本把当前块内五类时钟控制子模块全部捆绑成单条 `define_scan_fixed_segment`，在 scanDEF 中形成 `ORDERED` 段以阻止后续 P&R 打散；但跨多时钟域或混合时钟沿捆绑存在触发 `[DFT-404]` 报错与拉长单链的风险。
+4. **未启用多电源域直切与分项问题归类**：[L219-L250](../scr/dft_chain_sys_top_wrap_2010.tcl#L219-L250) 注释掉的 `##x-: todo` 代码试图在单 EDT 覆盖四电源域的 `sys_top_wrap` 场景下用 `-elements + -chains` 按比例链号隔离电源域；阶段 C 问题按统一总表归类为：**确定性错误**（`DFT-001` L162 `ture`、`DFT-002` L191–192 重复断 `edt_scan_out`、`DFT-003` L155–164 裸字符串与漏 `bg_chain`）、**工具行为待验证**（`DFT-006` 方括号解析、`DFT-009` L255 `-chains` 通配符）、**设计意图待确认**（`DFT-012` `sys_top` 分支 BAP 放开）与**工程优化建议**（`DFT-017` `append` 拼接与跨时钟域评估）。
 
 ---
 
@@ -29,7 +29,7 @@
 
 ### 1.2 为何 OCC 架构必须关闭 `dft_identify_top_level_test_clocks`
 
-脚本在 [L123](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L123) 执行：
+脚本在 [L123](../scr/dft_chain_sys_top_wrap_2010.tcl#L123) 执行：
 
 ```tcl
 set_db dft_identify_top_level_test_clocks false
@@ -40,23 +40,23 @@ set_db dft_identify_top_level_test_clocks false
 
 ### 1.3 `dft_status` 状态流转与 L128 `preserve false` + L132 `replace_scan` 因果链
 
-[L94-L135](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L94-L135) 构成一条严密的因果链条，前一步的输出属性直接决定后一步的作用对象集合：
+[L94-L135](../scr/dft_chain_sys_top_wrap_2010.tcl#L94-L135) 构成一条严密的因果链条，前一步的输出属性直接决定后一步的作用对象集合：
 
-1. **松绑时钟路径单元（[L94-L117](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L94-L117)）**：把 18 类 `clock_*` 与 `dx_inv_chain*` 模块的 `.dont_touch` 设为 `false`，为后续 DFT 检查穿透时钟树单元及修复/接链留出修改权限（直到阶段 G [L501-L511](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L501-L511) 才恢复保护）。
-2. **加载全局免扫例外并运行 TDRC（[L121-L125](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L121-L125)）**：导入 `dft_dontscan.$vars(design).tcl` 标记设计固有不可扫单元后，运行 `check_dft_rules`。依据手册 `p.152`、`p.186–189` 与 `p.270`，`check_dft_rules` 为每个时序单元赋予三种 `.dft_status` 状态之一：
+1. **松绑时钟路径单元（[L94-L117](../scr/dft_chain_sys_top_wrap_2010.tcl#L94-L117)）**：把 18 类 `clock_*` 与 `dx_inv_chain*` 模块的 `.dont_touch` 设为 `false`，为后续 DFT 检查穿透时钟树单元及修复/接链留出修改权限（直到阶段 G [L501-L511](../scr/dft_chain_sys_top_wrap_2010.tcl#L501-L511) 才恢复保护）。
+2. **加载全局免扫例外并运行 TDRC（[L121-L125](../scr/dft_chain_sys_top_wrap_2010.tcl#L121-L125)）**：导入 `dft_dontscan.$vars(design).tcl` 标记设计固有不可扫单元后，运行 `check_dft_rules`。依据手册 `p.152`、`p.186–189` 与 `p.270`，`check_dft_rules` 为每个时序单元赋予三种 `.dft_status` 状态之一：
    - **`Passes DFT rules`**（`p.152`、`p.186`）：未标记 `dft_dont_scan` 与 `preserve`，且时钟和异步控制均通过规则检查。
    - **`Fails DFT rules`**（`p.152`、`p.186`）：存在未修复的时钟或异步规则违例，后续不映射为扫描触发器，也不接入扫描链。
    - **`Dont scan`**（`p.152`、`p.188–189`）：本身或所属层次设置了 `dft_dont_scan true`，或自身/所属子模块设置了 `preserve`（`p.152`、`p.270`、`p.280`）。
-3. **精准清除可扫寄存器的 `preserve`（[L128](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L128)）**：
+3. **精准清除可扫寄存器的 `preserve`（[L128](../scr/dft_chain_sys_top_wrap_2010.tcl#L128)）**：
    ```tcl
    set_db [get_db [get_db insts -if .is_sequential] -if {.dft_status=="Passes*"}] .preserve false
    ```
    手册 `p.76`、`p.276` 与 `p.280` 指出，凡带有 `preserve`（`true` 或 `size_ok`）属性的非扫描触发器，在综合和扫描映射阶段均不替换为扫描触发器。由于前序综合或模块约束可能遗留了实例级 `preserve` 属性（例如 `size_ok`），L128 以 `.dft_status=="Passes*"` 精确过滤，仅解禁已通过 TDRC 的寄存器，避免误解除 `Fails DFT rules` 或 `Dont scan` 寄存器的保护。
-   > `[工程推断]` 需注意一个时序先后细节：按照手册 `p.152` 与 `p.280`，若某个非扫描寄存器在 [L125](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L125) 执行前自身或父模块已带 `preserve true`，L125 就会直接将它的 `.dft_status` 标为 `Dont scan` 而非 `Passes DFT rules`，L128 无法命中它。因此 L128 实际起作用的对象，主要是 L125 判定为 `Passes DFT rules` 但仍需确保未带限制性 `preserve`（或此前已放开模块级保护、仅剩低级阻断）的寄存器；而先前注释掉的 [L89-L92](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L89-L92) 曾尝试直接对标准单元库里的 `SDFRPQ*` / `DFRPQ*` 解除 `avoid` 和 `preserve`。
-4. **执行扫描替换（[L132](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L132)）：`replace_scan` vs `convert_to_scan` 与 `DFT-512`**：
-   - **手册实证**：Genus 22.1 手册正文与命令对照表（`p.289`、`p.985–986`、`p.991`、`p.1100`）推荐的 Stylus CUI 原生命令为 `convert_to_scan`，它把已映射网表中通过 TDRC 的非扫描触发器替换为目标库中的扫描等价单元（优先遵循 `set_scan_equivalent` 定义的一一对应关系）。`replace_scan` 在手册正文中已不再出现，仅残留在旧版错误信息说明与附录中，包括 `[DFT-404]`（`p.1104`）、`[DFT-510]`（`p.1110`）、`[DFT-512]`（`p.1112` 旧报错标题写 `Use replace_scan command...`，而同页正文示例已更新为 `convert_to_scan`）以及索引（`p.1130`）。脚本 [L132](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L132) 通过 Genus 兼容层调用旧命令 `replace_scan`（并在 [L133](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L133) 保留了 `#convert_to_scan ;#replace_scan` 注释）。
+   > `[工程推断]` 需注意一个时序先后细节：按照手册 `p.152` 与 `p.280`，若某个非扫描寄存器在 [L125](../scr/dft_chain_sys_top_wrap_2010.tcl#L125) 执行前自身或父模块已带 `preserve true`，L125 就会直接将它的 `.dft_status` 标为 `Dont scan` 而非 `Passes DFT rules`，L128 无法命中它。因此 L128 实际起作用的对象，主要是 L125 判定为 `Passes DFT rules` 但仍需确保未带限制性 `preserve`（或此前已放开模块级保护、仅剩低级阻断）的寄存器；而先前注释掉的 [L89-L92](../scr/dft_chain_sys_top_wrap_2010.tcl#L89-L92) 曾尝试直接对标准单元库里的 `SDFRPQ*` / `DFRPQ*` 解除 `avoid` 和 `preserve`。
+4. **执行扫描替换（[L132](../scr/dft_chain_sys_top_wrap_2010.tcl#L132)）：`replace_scan` vs `convert_to_scan` 与 `DFT-512`**：
+   - **手册实证**：Genus 22.1 手册正文与命令对照表（`p.289`、`p.985–986`、`p.991`、`p.1100`）推荐的 Stylus CUI 原生命令为 `convert_to_scan`，它把已映射网表中通过 TDRC 的非扫描触发器替换为目标库中的扫描等价单元（优先遵循 `set_scan_equivalent` 定义的一一对应关系）。`replace_scan` 在手册正文中已不再出现，仅残留在旧版错误信息说明与附录中，包括 `[DFT-404]`（`p.1104`）、`[DFT-510]`（`p.1110`）、`[DFT-512]`（`p.1112` 旧报错标题写 `Use replace_scan command...`，而同页正文示例已更新为 `convert_to_scan`）以及索引（`p.1130`）。脚本 [L132](../scr/dft_chain_sys_top_wrap_2010.tcl#L132) 通过 Genus 兼容层调用旧命令 `replace_scan`（并在 [L133](../scr/dft_chain_sys_top_wrap_2010.tcl#L133) 保留了 `#convert_to_scan ;#replace_scan` 注释）。
    - **与 `[DFT-512]` 的因果关联（`p.1112`）**：`connect_scan_chains` 只连接已经具备扫描端口（`SI`/`SE`）的扫描触发器。如果跳过了 L132 的替换步骤，或者有非扫描触发器因未解除 `preserve` 而未能转换，后续 `connect_scan_chains` 会报告 `[DFT-512]` 警告并将该寄存器排除在扫描链之外。
-5. **写出基准快照（[L135](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L135)）**：写出 `tmp_after_replace_scan.db`。此时网表仅完成 OCC 链（阶段 A）与全芯片扫描单元替换，尚未接通任何模块级扫描链。
+5. **写出基准快照（[L135](../scr/dft_chain_sys_top_wrap_2010.tcl#L135)）**：写出 `tmp_after_replace_scan.db`。此时网表仅完成 OCC 链（阶段 A）与全芯片扫描单元替换，尚未接通任何模块级扫描链。
 
 ---
 
@@ -71,27 +71,27 @@ set_db dft_identify_top_level_test_clocks false
 
 ### 2.2 全分支层次状态变化推演表
 
-在循环开始前，[L139-L140](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L139-L140) 先把所有 `*_rd1_tessent_mbist_bap_inst` 设为 `.dft_dont_scan true`。随后遍历 `$edt_cfg` 每一条目（`name ... inst sm`），按下表切换各层次对象的 `dft_dont_scan` 状态：
+在循环开始前，[L139-L140](../scr/dft_chain_sys_top_wrap_2010.tcl#L139-L140) 先把所有 `*_rd1_tessent_mbist_bap_inst` 设为 `.dft_dont_scan true`。随后遍历 `$edt_cfg` 每一条目（`name ... inst sm`），按下表切换各层次对象的 `dft_dont_scan` 状态：
 
 | 执行节点 / 分支 | `current_design`（顶层胶合） | 当前目标块 `${ins}` | 其余非当前子块 | MBIST BAP（`${mbst_bap_ins}`） | 例外寄存器（`dft_dontscan` 文件） |
 |---|---|---|---|---|---|
-| 阶段 B 结束 / [L140](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L140) | `inherited`（等价可扫） | `inherited` | `inherited` | `true`（L140 锁死） | `true`（L121 首次加载） |
-| 分支 1：`inst == u_aon_top`（[L145-L154](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L145-L154)） | `false`（放开顶层剩余胶合逻辑） | `false`（显式放开 `u_aon_top`） | `true`（L147–151 遍历 `$edt_cfg` 显式锁死） | `false`（L153 放开） | 依赖 L172 二次加载重新钉死 |
-| 分支 2：`vars(design) == sys_top` 且 `inst == u_mem_wrap`（[L155-L160](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L155-L160)） | `false` | 继承顶层或延续前态（漏显式 `false`） | 试图锁 `u_dsp`/`u_m55`/`u_display_top`（L158–160 裸字符串报错） | 维持 `true`（漏放开） | 依赖 L172 二次加载重新钉死 |
-| 分支 3：`vars(design) == sys_top` 且 `inst != u_mem_wrap`（[L161-L164](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L161-L164)） | 意图设 `true`（L162 拼写错 `ture`） | `false`（L163 放开当前块） | 继承顶层（若 L162 失效则未隔离） | 维持 `true`（漏放开） | 依赖 L172 二次加载重新钉死 |
-| 分支 4：默认分支（[L165-L170](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L165-L170)） | `true`（屏蔽全芯片） | `false`（仅放开当前块） | 继承顶层 `true` | `false`（L168 放开） | 依赖 L172 二次加载重新钉死 |
-| **关键刷新点：L172 二次加载**（[L172](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L172)） | 保持分支设置 | 保持 `false`（仅重新覆写块内例外） | 保持 `true` | 保持分支设置 | **重新设回 `true`**（覆盖上位 `false`） |
-| 单块建链后锁定（[L262](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L262)） | 保持分支设置 | `true`（已建链块锁死） | 保持 `true` | 下一轮分支重新控制 | 维持 `true` |
-| 阶段 D 全局恢复（[L266-L276](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L266-L276)） | `false` | `inherited`（L268 恢复） | `inherited`（L268 恢复） | `inherited`（L268 恢复） | **三次加载 L274 钉死为 `true`** |
+| 阶段 B 结束 / [L140](../scr/dft_chain_sys_top_wrap_2010.tcl#L140) | `inherited`（等价可扫） | `inherited` | `inherited` | `true`（L140 锁死） | `true`（L121 首次加载） |
+| 分支 1：`inst == u_aon_top`（[L145-L154](../scr/dft_chain_sys_top_wrap_2010.tcl#L145-L154)） | `false`（放开顶层剩余胶合逻辑） | `false`（显式放开 `u_aon_top`） | `true`（L147–151 遍历 `$edt_cfg` 显式锁死） | `false`（L153 放开） | 依赖 L172 二次加载重新钉死 |
+| 分支 2：`vars(design) == sys_top` 且 `inst == u_mem_wrap`（[L155-L160](../scr/dft_chain_sys_top_wrap_2010.tcl#L155-L160)） | `false` | 继承顶层或延续前态（漏显式 `false`） | 试图锁 `u_dsp`/`u_m55`/`u_display_top`（L158–160 裸字符串报错） | 维持 `true`（漏放开） | 依赖 L172 二次加载重新钉死 |
+| 分支 3：`vars(design) == sys_top` 且 `inst != u_mem_wrap`（[L161-L164](../scr/dft_chain_sys_top_wrap_2010.tcl#L161-L164)） | 意图设 `true`（L162 拼写错 `ture`） | `false`（L163 放开当前块） | 继承顶层（若 L162 失效则未隔离） | 维持 `true`（漏放开） | 依赖 L172 二次加载重新钉死 |
+| 分支 4：默认分支（[L165-L170](../scr/dft_chain_sys_top_wrap_2010.tcl#L165-L170)） | `true`（屏蔽全芯片） | `false`（仅放开当前块） | 继承顶层 `true` | `false`（L168 放开） | 依赖 L172 二次加载重新钉死 |
+| **关键刷新点：L172 二次加载**（[L172](../scr/dft_chain_sys_top_wrap_2010.tcl#L172)） | 保持分支设置 | 保持 `false`（仅重新覆写块内例外） | 保持 `true` | 保持分支设置 | **重新设回 `true`**（覆盖上位 `false`） |
+| 单块建链后锁定（[L262](../scr/dft_chain_sys_top_wrap_2010.tcl#L262)） | 保持分支设置 | `true`（已建链块锁死） | 保持 `true` | 下一轮分支重新控制 | 维持 `true` |
+| 阶段 D 全局恢复（[L266-L276](../scr/dft_chain_sys_top_wrap_2010.tcl#L266-L276)） | `false` | `inherited`（L268 恢复） | `inherited`（L268 恢复） | `inherited`（L268 恢复） | **三次加载 L274 钉死为 `true`** |
 
 表中需要特别注意三个工程细节：
-1. **L172 二次 `source dft_dontscan` 的必要性**：如果 `dft_dontscan.$vars(design).tcl` 对 `${ins}` 内部某些特殊寄存器（或对 `current_design` 下某个子模块）设过 `.dft_dont_scan true`，L146/L152/L163/L167 刚把父级设成 `false`。若没有 L172 刷新，当这些寄存器的原有例外状态受上位 `false` 覆盖时，随后的 `check_dft_rules`（[L198](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L198)）和 `connect_scan_chains`（[L255](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L255)）就会把本应免扫的寄存器错误串入扫描链。
+1. **L172 二次 `source dft_dontscan` 的必要性**：如果 `dft_dontscan.$vars(design).tcl` 对 `${ins}` 内部某些特殊寄存器（或对 `current_design` 下某个子模块）设过 `.dft_dont_scan true`，L146/L152/L163/L167 刚把父级设成 `false`。若没有 L172 刷新，当这些寄存器的原有例外状态受上位 `false` 覆盖时，随后的 `check_dft_rules`（[L198](../scr/dft_chain_sys_top_wrap_2010.tcl#L198)）和 `connect_scan_chains`（[L255](../scr/dft_chain_sys_top_wrap_2010.tcl#L255)）就会把本应免扫的寄存器错误串入扫描链。
 2. **MBIST BAP 放开对子层次的影响（`[工程推断]`）**：默认分支（L168）和 AON 分支（L153）都把所有 `${mbst_bap_ins}` 设为 `false`。按照 `p.189` 的局部覆盖规则，如果某个 BAP 实例恰好嵌套在已设为 `true` 的其它已锁死块内部，L168 会局部击穿父级的 `true`。虽然 `-incremental` 会保护已入链寄存器不发生重复移动（`p.376`），但未入链的 BAP 寄存器会在当前轮暴露出来并进入当前模块的 EDT 链。作者在此隐含假设 BAP 仅位于顶层/当前唯一放开域，或允许其顺带入当前链。
-3. **阶段 D 恢复（L266–276）的必要性**：循环结束时，L262 将各子块留在了显式 `true` 状态，而 `u_aon_top` 以外的子块实例与寄存器状态也不再是初始的 `inherited`。如果不通过 L266–274 统一恢复 `inherited` 并三次加载 `dft_dontscan`，阶段 D 末尾的 `check_dft_rules`（[L276](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L276)）以及阶段 G 交接报告 `report_scan_registers -dont_scan`（[L466](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L466)）会把整颗芯片所有功能模块都误报成 dont_scan。
+3. **阶段 D 恢复（L266–276）的必要性**：循环结束时，L262 将各子块留在了显式 `true` 状态，而 `u_aon_top` 以外的子块实例与寄存器状态也不再是初始的 `inherited`。如果不通过 L266–274 统一恢复 `inherited` 并三次加载 `dft_dontscan`，阶段 D 末尾的 `check_dft_rules`（[L276](../scr/dft_chain_sys_top_wrap_2010.tcl#L276)）以及阶段 G 交接报告 `report_scan_registers -dont_scan`（[L466](../scr/dft_chain_sys_top_wrap_2010.tcl#L466)）会把整颗芯片所有功能模块都误报成 dont_scan。
 
 #### 逐轮实际执行状态演算示例（按 L68–71 四块顺序：`MCU → BT → SENS → AON`）
 
-为直观理解循环顺序与 `mbst_bap_ins`（BAP）联动关系，下表按脚本注释 [L68–71](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L68-L71) 的四块配置（走默认分支与 `u_aon_top` 分支）列出各层次的**原脚本显式赋值简化模型**（`T` = `true`，`F` = `false`，`I` = `inherited`）：
+为直观理解循环顺序与 `mbst_bap_ins`（BAP）联动关系，下表按脚本注释 [L68–71](../scr/dft_chain_sys_top_wrap_2010.tcl#L68-L71) 的四块配置（走默认分支与 `u_aon_top` 分支）列出各层次的**原脚本显式赋值简化模型**（`T` = `true`，`F` = `false`，`I` = `inherited`）：
 
 | 迭代 | Top (`current_design`) | MCU (`u_mcu_top`) | BT (`u_bt_top`) | SENS (`u_sens_top`) | AON (`u_aon_top`) | BAP (`mbst_bap_ins`) | 本轮 `connect_scan_chains` 放开的候选范围（未计外部例外） |
 |---|---|---|---|---|---|---|---|
@@ -128,7 +128,7 @@ flowchart TD
 
 ## 3. 重点拆解：L200–216 时钟分频/门控 `define_scan_fixed_segment` 机制
 
-脚本 [L200-L216](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L200-L216) 在每轮分块 TDRC 之后、正式 `connect_scan_chains` 之前，抓取当前块 `${ins}` 下的五类时钟控制层次并捆绑为单个固定段：
+脚本 [L200-L216](../scr/dft_chain_sys_top_wrap_2010.tcl#L200-L216) 在每轮分块 TDRC 之后、正式 `connect_scan_chains` 之前，抓取当前块 `${ins}` 下的五类时钟控制层次并捆绑为单个固定段：
 
 ```tcl
 set sc_ins_list ""
@@ -150,12 +150,12 @@ if {[llength ${sc_ins_list}]} {
 
 ### 3.1 为何时钟分频与门控触发器要单独做 Fixed Segment（`[工程推断]` + 手册机制支撑）
 
-这五类前缀对应 SoC 时钟路径上的核心控制单元：`u_ckdiv*`（分频器）、`u_div2*`（二分频器）、`u_ckgts*`（同步/组合时钟门控组）、`u_cksw*`（时钟切换逻辑）与 `u_ckgt*`（时钟门控寄存器）。结合 [L211](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L211) 注释掉的历史代码（`# connect_scan_chains -elements $sc_ins_list -chains ${scan_inst}_chain_0 -incremental`），可以看到作者早期的意图是将这批寄存器隔离到专用链，演变为当前脚本的 `define_scan_fixed_segment`。
+这五类前缀对应 SoC 时钟路径上的核心控制单元：`u_ckdiv*`（分频器）、`u_div2*`（二分频器）、`u_ckgts*`（同步/组合时钟门控组）、`u_cksw*`（时钟切换逻辑）与 `u_ckgt*`（时钟门控寄存器）。结合 [L211](../scr/dft_chain_sys_top_wrap_2010.tcl#L211) 注释掉的历史代码（`# connect_scan_chains -elements $sc_ins_list -chains ${scan_inst}_chain_0 -incremental`），可以看到作者早期的意图是将这批寄存器隔离到专用链，演变为当前脚本的 `define_scan_fixed_segment`。
 
 从物理实现与 DFT 架构视角，将它们单独成段有三个动机 `[工程推断]`：
 1. **防止 P&R scan reorder 打散时钟控制簇**：分频器和时钟开关通常聚集在 CRG 区域，物理位置集中且对时钟偏斜和布线拥塞高度敏感。若按普通 `FLOATING` 触发器放任物理工具重排，P&R 引擎会根据局部线长把它们穿插分散到海量数据通路寄存器中间，导致扫描绕线拉长、时钟树与测试使能网络额外承压。
 2. **保留物理连续性与可追踪性**：作为 `define_scan_fixed_segment`（`p.353`），这组寄存器在链上保持严格邻接和既定顺序，后端只能在整段尺度上整体平移，不能拆开插队；同时在链报告与硅后 ATE 诊断时，时钟控制位连续集中出现，易于排查。
-3. **注意脚本当前的缺失项**：[L214](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L214) 定义了 `scan_segment_${name}_ckdiv_seg`，但没有在任何 `define_scan_chain` 中通过 `-head` / `-body` / `-tail` 显式绑定到固定链号，因此 [L255](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L255) 执行时配置引擎会按当前域平衡策略自动把它挂入 `${name}_chain_*` 中的某一条链（手册 `p.355` Note 确认未指定绑定关系的段仍由引擎选入可用顶层链）。
+3. **注意脚本当前的缺失项**：[L214](../scr/dft_chain_sys_top_wrap_2010.tcl#L214) 定义了 `scan_segment_${name}_ckdiv_seg`，但没有在任何 `define_scan_chain` 中通过 `-head` / `-body` / `-tail` 显式绑定到固定链号，因此 [L255](../scr/dft_chain_sys_top_wrap_2010.tcl#L255) 执行时配置引擎会按当前域平衡策略自动把它挂入 `${name}_chain_*` 中的某一条链（手册 `p.355` Note 确认未指定绑定关系的段仍由引擎选入可用顶层链）。
 
 ### 3.2 对 scanDEF `ORDERED` 段、跨时钟域兼容性及链长的影响
 
@@ -169,8 +169,8 @@ if {[llength ${sc_ins_list}]} {
      - 段内寄存器来自**不兼容的测试时钟域**（解决方案：必须预先用 `set_compatible_test_clocks {-all | list_of_test_clocks}` 声明兼容，或通过 `define_test_clock -domain` 归入同一域，`p.315`、`p.1104`）。
      - 段内寄存器存在**不同时钟沿**（如负沿门控单元与正沿分频触发器混在同段），而未开启 `set_db [current_design] .dft_mix_clock_edges_in_scan_chains true`（`p.313`、`p.1104`）。
      - 段内存在未通过 TDRC、未映射为扫描单元或不属于当前 `-power_domain` 的触发器（`p.1104`）。
-   - 脚本 [L201-L214](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L201-L214) 把同一个 `${ins}` 下所有五类时钟子模块的触发器**无区分地**塞进同一条 `scan_segment_${name}_ckdiv_seg`。在多时钟子系统中，不同 `u_ckdiv*`/`u_ckgt*` 往往隶属不同的功能与测试时钟分支，甚至混用上升沿和下降沿触发器。如果上游未设置全局兼容时钟或允许混沿，此处将直接触发 `[DFT-404]` 导致段失败；即使通过 `set_compatible_test_clocks` 强行兼容，配置引擎也不得不在段内部不同时钟/沿的交界处插入数据 lockup 单元（`p.315`、`p.377–380`）。
-   - 此外，[L202](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L202) 使用 `get_db $ins .hinsts -if .base_name==$sc_ins`，在 Stylus CUI 中 `.hinsts` 通常只检索 `$ins` 的**直接子层次** `[工程推断]`；若时钟分频模块位于 `$ins` 更深层的二级或三级子模块内，L202 会漏抓（可对比用带 `-hierarchical` 或路径通配查询）。
+   - 脚本 [L201-L214](../scr/dft_chain_sys_top_wrap_2010.tcl#L201-L214) 把同一个 `${ins}` 下所有五类时钟子模块的触发器**无区分地**塞进同一条 `scan_segment_${name}_ckdiv_seg`。在多时钟子系统中，不同 `u_ckdiv*`/`u_ckgt*` 往往隶属不同的功能与测试时钟分支，甚至混用上升沿和下降沿触发器。如果上游未设置全局兼容时钟或允许混沿，此处将直接触发 `[DFT-404]` 导致段失败；即使通过 `set_compatible_test_clocks` 强行兼容，配置引擎也不得不在段内部不同时钟/沿的交界处插入数据 lockup 单元（`p.315`、`p.377–380`）。
+   - 此外，[L202](../scr/dft_chain_sys_top_wrap_2010.tcl#L202) 使用 `get_db $ins .hinsts -if .base_name==$sc_ins`，在 Stylus CUI 中 `.hinsts` 通常只检索 `$ins` 的**直接子层次** `[工程推断]`；若时钟分频模块位于 `$ins` 更深层的二级或三级子模块内，L202 会漏抓（可对比用带 `-hierarchical` 或路径通配查询）。
 3. **对链长均衡的影响（`p.301`、`p.308–312`、`p.364–365`）**：
    - Genus 扫描配置引擎默认按每个时钟域的有效沿将寄存器**均衡分配**到所有可用链（`p.308`、`p.310`）。
    - `define_scan_fixed_segment` 把大批时钟控制触发器打包为单个不可拆分原子块。如果某子模块的 `$sc_ins_list` 规模较大，配置引擎只能把它整段塞入某一条链中，其余链无法分摊该段长度，从而拉高最大链长并破坏测试时间（test time）均衡。若该段长度加上所配链的其他要素超过 `dft_max_length_of_scan_chains`，甚至会引发配置约束不可满足（`p.310`、`p.1105` `[DFT-407]`）。
@@ -178,19 +178,19 @@ if {[llength ${sc_ins_list}]} {
 ### 3.3 `append` 字符串拼接隐患与 L215 / L260 `preserve` 切换细节
 
 - **`append` vs `lappend` / `concat`**：
-  [L200](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L200) 初始化 `sc_ins_list` 为空字符串，[L205-L206](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L205-L206) 用两次 `append` 手工拼接列表与空格：
-  1. 当匹配到子层次 `$sc_ins_col`，但内部没有满足 `.is_sequential && .dft_status=="Passes*"` 的寄存器时，`$sc_ins_l` 为空，L206 依然执行 `append sc_ins_list " "`，塞入无效空白字符。虽然纯空白字符串在 Tcl 中 `[llength "   "]` 仍为 0，不会误触发 [L212](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L212)，但手工字符串拼接会破坏 Stylus CUI 对象集合的纯 Tcl 列表结构，在句柄带转义或后续做列表运算时极其脆弱。
+  [L200](../scr/dft_chain_sys_top_wrap_2010.tcl#L200) 初始化 `sc_ins_list` 为空字符串，[L205-L206](../scr/dft_chain_sys_top_wrap_2010.tcl#L205-L206) 用两次 `append` 手工拼接列表与空格：
+  1. 当匹配到子层次 `$sc_ins_col`，但内部没有满足 `.is_sequential && .dft_status=="Passes*"` 的寄存器时，`$sc_ins_l` 为空，L206 依然执行 `append sc_ins_list " "`，塞入无效空白字符。虽然纯空白字符串在 Tcl 中 `[llength "   "]` 仍为 0，不会误触发 [L212](../scr/dft_chain_sys_top_wrap_2010.tcl#L212)，但手工字符串拼接会破坏 Stylus CUI 对象集合的纯 Tcl 列表结构，在句柄带转义或后续做列表运算时极其脆弱。
   2. 正确做法是初始化为 `[list]`，并在 `$sc_ins_l` 非空时使用 `lappend sc_ins_list {*}$sc_ins_l` 或 `set sc_ins_list [concat $sc_ins_list $sc_ins_l]`，确保产出的始终是干净的纯扁平句柄列表（见第 5 节修复片段）。
 - **L215 / L260 `preserve` 切换细节**：
   - 手册 `p.1108` `[DFT-415]` 与 `p.1109` `[DFT-500]` 明确指出，若传入 `connect_scan_chains` 的触发器或段成员带有 `preserve` 属性，扫描连接引擎无法连接其扫描数据端口或调整缓冲与 lockup，会发出 `[DFT-415]` 警告并放弃连接。
-  - 虽然阶段 B 的 [L128](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L128) 曾经对通过 TDRC 的触发器设过 `.preserve false`，但时序时钟路径上的分频/门控单元在综合读库或历史流程中常带有独立保护；因此在 [L214](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L214) 创建固定段后，[L215](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L215) 再次显式执行 `set_db $sc_ins_list .preserve false`，放行 [L255](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L255) `connect_scan_chains` 改写其 `SI`/`SE` 连线与插入必要 lockup。
-  - 接链并输出报告后，[L259-L261](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L259-L261) 立即将 `$sc_ins_list` 设为 `.preserve size_ok`：在允许后续 `syn_opt` 根据物理负载调整驱动尺寸（resize）的同时，禁止逻辑重组或删除这些时钟分频/门控触发器，与阶段 G [L501-L504](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L501-L504) 的收尾保护策略保持一致。
+  - 虽然阶段 B 的 [L128](../scr/dft_chain_sys_top_wrap_2010.tcl#L128) 曾经对通过 TDRC 的触发器设过 `.preserve false`，但时序时钟路径上的分频/门控单元在综合读库或历史流程中常带有独立保护；因此在 [L214](../scr/dft_chain_sys_top_wrap_2010.tcl#L214) 创建固定段后，[L215](../scr/dft_chain_sys_top_wrap_2010.tcl#L215) 再次显式执行 `set_db $sc_ins_list .preserve false`，放行 [L255](../scr/dft_chain_sys_top_wrap_2010.tcl#L255) `connect_scan_chains` 改写其 `SI`/`SE` 连线与插入必要 lockup。
+  - 接链并输出报告后，[L259-L261](../scr/dft_chain_sys_top_wrap_2010.tcl#L259-L261) 立即将 `$sc_ins_list` 设为 `.preserve size_ok`：在允许后续 `syn_opt` 根据物理负载调整驱动尺寸（resize）的同时，禁止逻辑重组或删除这些时钟分频/门控触发器，与阶段 G [L501-L504](../scr/dft_chain_sys_top_wrap_2010.tcl#L501-L504) 的收尾保护策略保持一致。
 
 ---
 
 ## 4. L219–250 `##x-: todo` 多电源域手动链号切分剖析
 
-脚本 [L219-L250](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L219-L250) 保留了一段未启用的 `##x-: todo` 代码，用于 `sys_top_wrap` 顶层存在 4 个独立电源域的场景。
+脚本 [L219-L250](../scr/dft_chain_sys_top_wrap_2010.tcl#L219-L250) 保留了一段未启用的 `##x-: todo` 代码，用于 `sys_top_wrap` 顶层存在 4 个独立电源域的场景。
 
 ### 4.1 链数估算公式与数字拆解
 
@@ -219,7 +219,7 @@ if {[llength ${sc_ins_list}]} {
   connect_scan_chains -chains chain_lib2 -elements i_core3 -incr
   connect_scan_chains -chains chain_top -incr
   ```
-  `##x-: todo` 代码段（[L227](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L227)、[L236](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L236)、[L245](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L245) 加上收尾的 [L255](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L255)）完全复刻了这一模式：通过 `-elements <hinst>` 将单次 `connect_scan_chains` 的搜索范围局限在单一电源域的物理包裹层次（如 `u_sys_m55_cp_wrap`）内，并显式指定 `-chains $chains` 限定只能使用分配给该域的链号区间，同时加上 `-incremental`（缩写 `-incr`，`p.376`）确保先前电源域已连接好的链不发生拆改。前三个独立关断域接完后，L255 收尾连接剩余的 `PD_SYS`（常开/系统域）寄存器。
+  `##x-: todo` 代码段（[L227](../scr/dft_chain_sys_top_wrap_2010.tcl#L227)、[L236](../scr/dft_chain_sys_top_wrap_2010.tcl#L236)、[L245](../scr/dft_chain_sys_top_wrap_2010.tcl#L245) 加上收尾的 [L255](../scr/dft_chain_sys_top_wrap_2010.tcl#L255)）完全复刻了这一模式：通过 `-elements <hinst>` 将单次 `connect_scan_chains` 的搜索范围局限在单一电源域的物理包裹层次（如 `u_sys_m55_cp_wrap`）内，并显式指定 `-chains $chains` 限定只能使用分配给该域的链号区间，同时加上 `-incremental`（缩写 `-incr`，`p.376`）确保先前电源域已连接好的链不发生拆改。前三个独立关断域接完后，L255 收尾连接剩余的 `PD_SYS`（常开/系统域）寄存器。
 - **范式二：按电源域对象原生隔离（PSO / Power-Domain Aware，`p.376`、`p.1009–1014`）**
   如果综合阶段已读入 CPF/UPF 电源意图，所有实例均带有 `.power_domain` 属性（`p.705`、`p.1009`、`p.1012`），手册 `p.1012–1014` 推荐使用 `-power_domain domain_list` 代替层次猜名：
   ```tcl
@@ -243,14 +243,14 @@ if {[llength ${sc_ins_list}]} {
 
 ## 5. 阶段 B/C/D 问题诊断与对比修复片段（按四分类对齐总表）
 
-> 本节仅在文档中提供代码诊断与修复对照，未修改原脚本；问题编号与定性严格对齐 [dft_chain_script_guide.md](file:///d:/context-infrastructure/adhoc_jobs/2010/dft_chain_script_guide.md#L148-L179) 第 5 节总表。
+> 本节仅在文档中提供代码诊断与修复对照，未修改原脚本；问题编号与定性严格对齐 [dft_chain_script_guide.md](../dft_chain_script_guide.md#L148-L179) 第 5 节总表。
 
 ### 5.1 L155–164 `sys_top` 分支：`DFT-001`、`DFT-003`（确定性错误）与 `DFT-012`（设计意图待确认）
 
-- **位置**：[L155-L164](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L155-L164)
+- **位置**：[L155-L164](../scr/dft_chain_sys_top_wrap_2010.tcl#L155-L164)
 - **分类拆解**：
   1. **`DFT-001`（确定性错误，L162）**：`set_db current_design .dft_dont_scan ture` 将 `true` 误拼为 `ture`。
-  2. **`DFT-003`（确定性错误，L155–164）**：① L158–160 `set_db u_dsp .dft_dont_scan true` 等三行对裸字符串调 `set_db`（缺少 `[get_db hinsts ...]`）；② 整个 `sys_top` 分支漏设 `set bg_chain 1`，首次循环命中该分支时执行到 [L190](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L190) `for {set i ${bg_chain}}` 会因变量未定义报错；③ `u_mem_wrap` 分支未显式设置 `set_db ${ins} .dft_dont_scan false`。
+  2. **`DFT-003`（确定性错误，L155–164）**：① L158–160 `set_db u_dsp .dft_dont_scan true` 等三行对裸字符串调 `set_db`（缺少 `[get_db hinsts ...]`）；② 整个 `sys_top` 分支漏设 `set bg_chain 1`，首次循环命中该分支时执行到 [L190](../scr/dft_chain_sys_top_wrap_2010.tcl#L190) `for {set i ${bg_chain}}` 会因变量未定义报错；③ `u_mem_wrap` 分支未显式设置 `set_db ${ins} .dft_dont_scan false`。
   3. **`DFT-012`（设计意图待确认，L155–164）**：与 AON 分支（L153）及默认分支（L168）不同，`sys_top` 分支未执行 `set_db ${mbst_bap_ins} .dft_dont_scan false`。是否需要在 `sys_top` 下放开 BAP 取决于该顶层的 MBIST 扫描归属设计意图，下方修复代码仅在确认需放开时加入。
 
 ```tcl
@@ -289,12 +289,12 @@ if {[llength ${sc_ins_list}]} {
 
 ### 5.2 `DFT-002`（确定性错误）与 `DFT-006`（工具行为待验证）：L191–195 重复断 `edt_scan_out` 及方括号风险
 
-- **位置**：[L191-L195](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L191-L195)（对照 Legacy 注释 [L179-L180](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L179-L180) 与阶段 A `DFT-011` [L31](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L31)）
-- **错误详情**：两行均为 `disconnect [get_db hpins $edt_ins($name)/edt_scan_out[$i]]`，复制粘贴失误导致重复断开同一输出引脚；此外裸写 `edt_scan_in[$i]` / `edt_scan_out[$i]` 在标准 ActiveTcl 8.6 中会触发命令替换报错（`DFT-006`，Genus 实机总线解析行为待验证）。另需注意 [L189](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L189) 的变量 `edt_scan_in_num_pls1` 实际等于通道总数 $N$（`DFT-019`）。
+- **位置**：[L191-L195](../scr/dft_chain_sys_top_wrap_2010.tcl#L191-L195)（对照 Legacy 注释 [L179-L180](../scr/dft_chain_sys_top_wrap_2010.tcl#L179-L180) 与阶段 A `DFT-011` [L31](../scr/dft_chain_sys_top_wrap_2010.tcl#L31)）
+- **错误详情**：两行均为 `disconnect [get_db hpins $edt_ins($name)/edt_scan_out[$i]]`，复制粘贴失误导致重复断开同一输出引脚；此外裸写 `edt_scan_in[$i]` / `edt_scan_out[$i]` 在标准 ActiveTcl 8.6 中会触发命令替换报错（`DFT-006`，Genus 实机总线解析行为待验证）。另需注意 [L189](../scr/dft_chain_sys_top_wrap_2010.tcl#L189) 的变量 `edt_scan_in_num_pls1` 实际等于通道总数 $N$（`DFT-019`）。
 
 ### 5.3 `DFT-009`（工具行为待验证）与 `DFT-017`（工程优化建议）：L255 `-chains` 通配符与 L200–206 `append` 拼接
 
-- **位置**：[L200-L216](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L200-L216)、[L255](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl#L255)
+- **位置**：[L200-L216](../scr/dft_chain_sys_top_wrap_2010.tcl#L200-L216)、[L255](../scr/dft_chain_sys_top_wrap_2010.tcl#L255)
 - **问题详情**：
   1. `DFT-009`（工具行为待验证）：手册 `p.376` 说明 `connect_scan_chains -chains chain_list` 接收明确的链名列表，未承诺支持 `${name}_chain_*` 通配符，需实机核对 `rpt_dft_chain_1<name>`。
   2. `DFT-017`（工程优化建议）：L205–206 使用 `append` 拼接对象列表与字面空格，`$sc_ins_l` 为空时仍向字符串追加无效空格，改用 `lappend` 展开可生成标准纯 Tcl 列表。

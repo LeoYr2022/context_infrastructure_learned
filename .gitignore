@@ -1,9 +1,12 @@
 tmp/
 *.log
+*.pda
 .env
 .env.*
 !.env.example
 .venv/
+node_modules/
+.obsidian/workspace.json
 __pycache__/
 .pytest_cache/
 

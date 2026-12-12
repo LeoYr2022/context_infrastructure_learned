@@ -23,17 +23,23 @@
 ## 命名规则
 - 目录和文件名：小写 + 下划线 (snake_case)
 - 临时一次性项目：`tmp_<name>/`
+- 仓库内 Markdown 文档交叉引用统一使用相对路径，禁止硬编码本机盘符目录（如 `file:///d:/...`），避免目录改名后失效
 
-## Python 环境
+## 本地环境与工具链
 - 根目录 `.venv/` 为工作区级环境，用 `uv pip install` 管理依赖
 - 需要隔离时在 `adhoc_jobs/<project>/.venv/` 建独立环境
 - Windows Python 3.14 环境下避免默认安装 `matplotlib`（易在依赖/构建阶段超时阻塞）；需要图表时优先用库原生图表
 - 本机生成 PPTX 或对接 Presentations / Google Slides 时，先读 `rules/skills/bestpractice_windows_presentations_and_slides.md`（因企业 DLP 透明加密磁盘 `.pptx` 模板，本机默认使用 Node.js `pptxgenjs` 替代 `python-pptx`，禁用 PowerPoint COM 导图核验）
+- 本机离线 Tcl 静态与 Mock 校验解释器：`C:\ActiveTcl\bin\tclsh.exe`（`ActiveTcl 8.6.13`）
+- 商业 EDA 手册库统一存放于 `adhoc_jobs/userguide/`，扩展名为 `.pda`（实为标准 PDF 原件 `%PDF-1.5`，用于适配本机环境；检索与解析直接按 PDF 按页读取即可，无需先改扩展名）
 
 ## 快速查询
 
+- `userguide` → `adhoc_jobs/userguide/`（本地商业 EDA 官方手册库：`genus_dftuser.pda`、`tshell_mbist_user.pda`）
+- `2010` → `adhoc_jobs/2010/`（Genus DFT 分块接链脚本深度专题、`DFT-001`–`DFT-019` 缺陷清单与 ActiveTcl 验证脚本）
+- `tessent_shared_bus` → `contexts/survey_sessions/tessent_shared_bus_*` + `contexts/thought_review/tessent_shared_bus_tcd_retrospective_20261210.md`（Tessent MemoryBIST Shared Bus TCD 语法、RTL 映射与复盘）
+- `dft_article_summary_deck` → `adhoc_jobs/dft_article_summary_deck/`（基于 `pptxgenjs` + 几何审计的 DFT 专题演示稿工程）
 - `reddit_twitter_digest` → `periodic_jobs/reddit_twitter_digest/`（每 3 天 Reddit 精选书评/笑话/幽默/少量科技并通过 Typefully API 推送至 Twitter/X）
-- `2010` → `adhoc_jobs/2010/`（Genus DFT 扫链脚本学习与手册阅读）
 
 <!-- 随着你的项目增长，在这里添加活跃项目的快捷路由 -->
 <!-- 格式：- `project-name` → `adhoc_jobs/project_name/` (说明) -->

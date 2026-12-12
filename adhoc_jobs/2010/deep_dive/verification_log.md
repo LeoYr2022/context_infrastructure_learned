@@ -1,8 +1,8 @@
 # 独立验证记录（`2010` DFT Chain 分析与修复代码）
 
-- **验证脚本**：[verify_tcl_fixes.tcl](file:///d:/context-infrastructure/adhoc_jobs/2010/deep_dive/verify_tcl_fixes.tcl)
+- **验证脚本**：[verify_tcl_fixes.tcl](./verify_tcl_fixes.tcl)
 - **本机 Tcl 解释器**：`C:\ActiveTcl\bin\tclsh.exe`（`ActiveTcl 8.6.13`）
-- **原始脚本状态**：[dft_chain_sys_top_wrap_2010.tcl](file:///d:/context-infrastructure/adhoc_jobs/2010/scr/dft_chain_sys_top_wrap_2010.tcl) 保持只读，未做任何修改。
+- **原始脚本状态**：[dft_chain_sys_top_wrap_2010.tcl](../scr/dft_chain_sys_top_wrap_2010.tcl) 保持只读，未做任何修改。
 
 ---
 
@@ -25,7 +25,7 @@
 执行命令：
 
 ```powershell
-C:\ActiveTcl\bin\tclsh.exe d:\context-infrastructure\adhoc_jobs\2010\deep_dive\verify_tcl_fixes.tcl
+C:\ActiveTcl\bin\tclsh.exe adhoc_jobs\2010\deep_dive\verify_tcl_fixes.tcl
 ```
 
 实际输出（原样摘录）：

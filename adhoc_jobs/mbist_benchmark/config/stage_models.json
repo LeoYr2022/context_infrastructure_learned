@@ -1,0 +1,17 @@
+{
+  "scope": "experiment only: one MBIST v2023.1 collector session per configuration; no production override",
+  "results": "../run_20261216/results.json",
+  "research": {
+    "trial": ["openai/gpt-6.2-sol#medium", "openai/gpt-6.3-astra#high"],
+    "why": "Both returned 40/40 supported citations and retained conditions on 19/19 selected questions in 373.2 s and 371.0 s respectively. Sol High took 442.8 s without a measured improvement. No comparable dollar pricing."
+  },
+  "targeted_retrieval": {
+    "candidate": "azs/deepseek-v4.1-flash-1017#high",
+    "why": "40/40 supported citations, 17/19 selected conditions retained. Restrict added claims and verify exceptions. Low variant not tested."
+  },
+  "arithmetic": {
+    "model": null,
+    "why": "3/4 submissions matched all 7 numbers; count background once per rail per batch and verify AD = 230/110 mW."
+  },
+  "untested": ["planning", "synthesis", "independent_review", "extract_low"]
+}

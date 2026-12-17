@@ -1,0 +1,77 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "commands": {
+    "research": {
+      "description": "可靠调研 · Balanced（分题采集与独立审阅）",
+      "agent": "build",
+      "subagent": false,
+      "template": "按 rules/skills/workflow_reliable_research.md 的 Balanced 模式调研。先读工作流并落盘必答清单，再由 research-collector 采集，已定位的批量字段交 research-extractor 提取，research-reviewer 独立审阅。任务：$ARGUMENTS"
+    },
+    "research-simple": {
+      "description": "可靠调研 · Simple（单模型自查）",
+      "agent": "build",
+      "subagent": false,
+      "template": "按 rules/skills/workflow_reliable_research.md 的 Simple 模式调研。先读工作流，单模型完成并自查，不委派。任务：$ARGUMENTS"
+    },
+    "research-critical": {
+      "description": "可靠调研 · Critical（关键原件核验与专项验证）",
+      "agent": "build",
+      "subagent": false,
+      "template": "按 rules/skills/workflow_reliable_research.md 的 Critical 模式调研。先读工作流，落盘必答清单与专项验证标准。由 research-critical-collector 采集，批量字段交 research-collector 提取，research-reviewer 独立审阅，主线程亲查关键原件。任务：$ARGUMENTS"
+    }
+  },
+  "agents": {
+    "research-lead": {
+      "mode": "subagent",
+      "description": "仅用于可靠调研 Balanced：按主线程指定的阶段制定计划、纠偏或综合，返回必答问题、证据要求或判断，不启动嵌套调研。"
+    },
+    "research-collector": {
+      "mode": "subagent",
+      "description": "可靠调研 Balanced 证据采集或 Critical 批量提取。按指定问题回传原件定位、短摘录、条件和缺口，不代替规划或独立审阅。"
+    },
+    "research-extractor": {
+      "mode": "subagent",
+      "description": "仅用于可靠调研 Balanced 的批量字段提取。按已给原件定位和字段逐项摘录，标明缺项，不推断。"
+    },
+    "research-critical-collector": {
+      "mode": "subagent",
+      "description": "可靠调研 Critical 的资料检索和证据采集。按指定问题回传原件定位、短摘录、条件和冲突。"
+    },
+    "research-reviewer": {
+      "mode": "subagent",
+      "description": "仅用于可靠调研的独立审阅。用新上下文回查原件、反例和证据缺口，只交付审阅意见。"
+    }
+  },
+  "providers": {
+    "azs": {
+      "models": {
+        "deepseek-v4.1-flash-1017": {
+          "name": "DeepSeek V4.1 Flash 1017",
+          "modelID": "aliyun-bailian/deepseek-v4.1-flash-1017"
+        },
+        "deepseek-v4.1-flash-1214": {
+          "name": "DeepSeek V4.1 Flash 1214",
+          "modelID": "aliyun-bailian/deepseek-v4.1-flash-1214",
+          "capabilities": {
+            "tools": true,
+            "input": ["text"],
+            "output": ["text"],
+            "reasoning": { "supported": false }
+          },
+          "limit": { "context": 1024000, "output": 384000 }
+        },
+        "glm-5.4": {
+          "name": "GLM-5.4",
+          "modelID": "aliyun-bailian/ZHIPU/GLM-5.4",
+          "capabilities": {
+            "tools": true,
+            "input": ["text"],
+            "output": ["text"],
+            "reasoning": { "supported": false }
+          },
+          "limit": { "context": 1024000, "output": 128000 }
+        }
+      }
+    }
+  }
+}

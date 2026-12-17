@@ -40,7 +40,8 @@ Before doing anything else:
 
 ### 常用 Skill 速查（以 INDEX.md 为准）
 
-**深度调研任务** → `rules/skills/workflow_deep_research_survey.md`
+**一般专题调研（如「调研 XXX 的实现方案」）** → 先读 `rules/skills/workflow_reliable_research.md`，默认 Balanced。先确定必答问题和证据标准，再采集。已有明确专项工作流、简单事实查询、已分派的单项子任务除外。
+**深度调研信源与交叉验证** → `rules/skills/workflow_deep_research_survey.md`
 **调用后台 Agent / 并行 Subagent** → `rules/skills/workflow_parallel_subagents.md`
 
 命中后读对应文件。此索引负责仓库内的工作流；Codex 会话另外列出的已安装技能，按会话提供的入口读取。

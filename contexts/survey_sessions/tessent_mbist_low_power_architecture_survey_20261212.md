@@ -36,7 +36,7 @@ UPF/CPF 通过 `read_upf` 或 `read_cpf` 读入；`report_memory_instances` 会�
 
 电源域边界不是“优化项”，而是“能不能共用一个 controller”的前置条件。一个域里只有两颗小 SRAM，也仍然要为一个 controller 付面积；反过来，把一个 controller 跨域复用，工具不会允许，因为测试信号要穿过 isolation 和 level shifter，测试模式下这些单元未必打开。
 
-controller 数量由此构成第一个规划杠杆。一般趋势是：合并为较少 controller 通常有利于压缩控制器逻辑面积和静态漏电（工程推断），但宏更容易排进串行 step、拉长单控制器运行时间；拆分为较多 controller 提高了潜在并行度，但并发功耗与控制开销往往随之上升。这并非单调确定关系：实际面积、静态/动态功耗与测试时间还共同取决于物理聚类跨度（跨距过大可能拉长总线并引入流水线或本地比较器开销，p.75、p.80–81）、比较器与 BIRA 共享结构，以及供电预算是否允许这些 controller 在同一 `TestStep` 并发运行。这个权衡和外部研究里的 memory grouping 同构：分组越粗，局部控制逻辑通常越省，但功率与测试时间的联合调配越受限（EWDTS 2015；NG-RES 2026）。
+controller 数量由此构成第一个规划杠杆。一般趋势是：合并为较少 controller 通常有利于压缩控制器逻辑面积和静态漏电（工程推断），但宏更容易排进串行 step、拉长单控制器运行时间；拆分为较多 controller 提高了潜在并行度，但并发功耗与控制开销往往随之上升。这并非单调确定关系：实际面积、静态/动态功耗与测试时间还共同取决于物理聚类跨度（跨距过大可能拉长总线并引入流水线或本地比较器开销，此为工程推断；物理聚类与比较器/流水线相关参数见 p.75、p.80–81）、比较器与 BIRA 共享结构，以及供电预算是否允许这些 controller 在同一 `TestStep` 并发运行。这个权衡和外部研究里的 memory grouping 同构：分组越粗，局部控制逻辑通常越省，但功率与测试时间的联合调配越受限（EWDTS 2015；NG-RES 2026）。
 
 电源域还会影响测试时钟。每个域的主时钟必须在测试模式下可控可达；若 memory clock path 上存在 clock gating cell 或多路选择器，需检查测试时钟可控性与 DRC 追踪结果，根据实际门控/选通结构决定是否使用 `add_dft_clock_enables`、`add_dft_control_points` 或 `add_dft_clock_mux`（p.44），并非只要存在门控单元就无条件追加命令。如果测试时该域处于 power gating 关断态，controller 和 memory 都无法工作，必须先由 PMU 或测试序列把域唤醒。
 
@@ -383,7 +383,9 @@ $$T_{\text{repair\_max}} = T_{\text{repair\_min}} + D_{\text{read}} \times T_{\t
 
 ### 5.6 MBIST 低功耗信号跨模式控制矩阵
 
-把前面分散在 TCD、DFT 插入、BISR 与 UPF 里的控制要求汇总到同一张模式表，特别将 **PSRT（常电单元保持测试）** 与 **Retention（SRAM 低功耗休眠保数态）** 并列对照，便于在 RTL 与 DFT 联调时逐项核对驱动与门控责任：
+把前面分散在 TCD、DFT 插入、BISR 与 UPF 里的控制要求汇总到同一张模式表，并将 **PSRT（常电单元保持测试）** 与 **Retention（SRAM 低功耗休眠保数态）** 并列对照，便于在 RTL 与 DFT 联调时逐项核对驱动与门控责任。
+
+> **证据边界说明**：下表中标有 `p.xxx` 的单元格为 *Tessent MemoryBIST User's Manual*（v2023.1）核验事实；**“Retention（低功耗保数态）”整列及跨电源域 UPF/IJTAG 隔离项均超出该手册覆盖范围，属于 SRAM 宏规格书、UPF 电源意图或工程检查项，须以具体宏 datasheet 与 UPF-aware 仿真为准。**
 
 | 信号/结构类别 | Functional | MBIST（常规自测试） | Scan / Logic Test | PSRT（单元保持测试） | Retention（低功耗保数态） | Power-off 与重唤醒 |
 |---|---|---|---|---|---|---|
@@ -448,15 +450,15 @@ flowchart TB
 3. **BISR–PMU 握手与超时规范**。记录分组使能位宽、全局成功判据、正常修复时间上界、单链计数上限、PMU 看门狗时限及其计时起止点。附上末组断链、连续两次唤醒和适用的异步接口仿真波形。
 4. **门级瞬态功耗与动态 IR-drop 签核表**：最坏 PVT 及实际量产向量下的各域平均/瞬态峰值电流、每条电源轨动态压降余量及 at-speed 覆盖率。
 
-### 7.6 端到端功耗分析推演案例（工程参考流程，非实机日志）
+### 7.6 端到端功耗分析推演案例（假设数据推演，非实机日志）
 
-下面用一组前后贯通的模块级参数（衔接 §4.2–4.3 的四控制器预算模型），展示从拿到 SRAM datasheet 到完成动态 IR-drop 闭环的五步数据传递过程：
+下面用一组**假设的**模块级参数（衔接 §4.2–4.3 的四控制器预算模型，所有功耗与时长均为推演假设，非 Tessent 实机输出），展示从拿到 SRAM datasheet 到完成动态 IR-drop 闭环的五步数据传递过程：
 
-| 流程环节 | 输入数据与动作 | 关键产物 / 数值转化（推演示意） | 拦截的风险与流转判定 |
+| 流程环节 | 输入数据与动作 | 关键产物 / 假设数值（工程推演，非实机输出） | 拦截的风险与流转判定 |
 |---|---|---|---|
-| **1. SRAM Datasheet 提取** | 盘点共享供电轨 `VDD_MEM`（总平均功率预算 `360 mW`）下的 4 个存储簇（对应后续 `A`/`B`/`C`/`D` 域/簇），测试主频 `500 MHz`；提取相同 PVT 下读写平均功耗折算 `mW/MHz`，并记录 `SLP`/`RE` 引脚要求 | 摒弃偏差较大的 `auto` 公式，得到实测系数（如某宽宏实测 `0.09 mW/MHz`，`500 MHz` 下单宏 `45 mW`）；确认 `SLP` 高有效、唤醒需等待 `16` 个时钟周期 | 防止 `memlibCertify` 放过失真的 `auto` 值（p.884），避免分组阈值建立在错误基线上 |
+| **1. SRAM Datasheet 提取** | 盘点共享供电轨 `VDD_MEM`（假设总平均功率预算 `360 mW`）下的 4 个存储簇（对应后续 `A`/`B`/`C`/`D` 域/簇），测试主频 `500 MHz`；提取相同 PVT 下读写平均功耗折算 `mW/MHz`，并记录 `SLP`/`RE` 引脚要求 | 摒弃偏差较大的 `auto` 公式，假设按实测 datasheet 换算后各簇单宏功耗落在 `35`–`45 mW` 区间（如簇 `A` 含 4 颗 `0.09 mW/MHz` 宽宏，`500 MHz` 下单宏 `45 mW`、4 颗合计 `180 mW`）；假设 `SLP` 高有效、唤醒需等待 `16` 个时钟周期 | 防止 `memlibCertify` 放过失真的 `auto` 值（p.884），避免分组阈值建立在错误基线上 |
 | **2. TCD 建库加固** | 在各宏 `Core/Memory` 写入实测 `MilliWattsPerMegaHertz`；为独立 `RE` 显式设 `DisableDuringScan: on`；为 `SLP` 配置 `Function: None` + `IclPorts` 共享 TDR（`default_load_value: 1'b0`） | 产出经核验的 `.tcd_memory` 库文件；消除“只配 `SafeValue: 1'b0` 导致芯片网表无硬件驱动”及 Scan Shift 期间误读耗电隐患 | 确保后续 Scan 与 MBIST 启动前 SRAM 稳定处于已唤醒工作态（p.465、p.470–471、p.508） |
-| **3. UPF 分岛与 Controller/Step 分组** | 导入 `read_upf` + `read_def`；扣除该轨时钟树、控制器与未关停外围背景估算 `80 mW`，留给并发 SRAM `280 mW`；设单控制器 `max_power_per_step: 200` 后执行 `create_dft_specification` | 工具按 `power_domain_island` 与物理簇拆出 `A`、`B`、`C`、`D` 四个 controller；检查各内部 `Step` 汇总得知四者最重单步估算分别为 `180`、`160`、`90`、`70 mW`（耗时 `10/9/6/5 ms`），单控制器均满足 `<= 200 mW` | 若某单步仍偏重，检查是否关停无关功能时钟分支（p.93）；若单宏本身 `> 200 mW`，不靠 `preserve_bist_inputs` 硬拆，转入供电或频点评审 |
+| **3. UPF 分岛与 Controller/Step 分组** | 导入 `read_upf` + `read_def`；假设扣除该轨时钟树、控制器与未关停外围背景估算 `80 mW`，留给并发 SRAM `280 mW`；设单控制器 `max_power_per_step: 200` 后执行 `create_dft_specification` | 假设按 `power_domain_island` 与物理簇分出 `A`、`B`、`C`、`D` 四个 controller，对应各簇最重单步估算分别为 `180`（如 4×45 mW）、`160`、`90`、`70 mW`（假设完整测试耗时 `10/9/6/5 ms`），单控制器均满足 `<= 200 mW` | 若某单步仍偏重，检查是否关停无关功能时钟分支（p.93）；若单宏本身 `> 200 mW`，不靠 `preserve_bist_inputs` 硬拆，转入供电或频点评审 |
 | **4. Pattern 批次与 PSRT 编排** | 生成制造 `PatternsSpecification`；发现默认并发 `ABCD` 使 memory 估算并发达 `500 mW`（含外围 `580 mW > 360 mW`）；按 §4.3 三级目标穷举重排为两个顺序 `TestStep`：`AD → BC`；PSRT 使用 `SMarchCHKB` 先跑常规 `HWDefault` BIST，再配 `parallel_retention_group` 按 `{A,D}`、`{B,C}` 分组（不配 `retention_test_phase`） | 批次 1（`AD`）与批次 2（`BC`）含外围估算并发均为 `330 mW`，均落在 `360 mW` 平均预算内且模型余量最大（`30 mW`）；普通 BIST 分批耗时由全串行 `30 ms` 压至 `19 ms`（PSRT 两段暂停及配置/切换开销另计，见 §4.4 时间口径），保持 `500 MHz` 目标测试频率，at-speed 覆盖待故障仿真及实际 Pattern 验证 | 完成模型级平均功率与测试时间收敛，并输出 `AD → BC` 实际量产向量供后端签核 |
 | **5. 门级仿真与动态 IR-drop 闭环** | 跑门级 UPF 仿真核对 `SLP` 唤醒波形及 BISR `BisrDone=1 && BisrGo=1` 握手；截取 `AD` 同批同时进入高翻转写周期的 VCD 时间窗，送入 PDN 动态 IR-drop 工具 | **分支判定**：① 各宏电源引脚最差动态压降在时序裕量内 → 签核放行；② 虽然 `330 mW` 平均达标且余量最大，但 `A` 与 `D` 相邻物理宏同拍写触发局部瞬态压降超限 → 拆为 3 批复验，或换用同为 `19 ms`、余量较小的 `AC → BD`（含外围 `350 mW`）复验 | 用真实瞬态 $i(t)$ 与空间分布补齐平均估算模型的最后一块缺口，闭环签核 |
 

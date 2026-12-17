@@ -57,7 +57,8 @@
 - [并行 Subagent 工作流](./workflow_parallel_subagents.md) ✅ — 独立审阅、调研拆分与实现委派边界，含 Codex 和 OpenCode 的调用方式。
 - [极简摩擦日志（防环境腐烂）](./workflow_friction_log.md) ✅ — 遇脚本参数报错、文档与实际行为不符或绕路 >3 步时，自动追加记录「试了什么、报了什么错、怎么绕过去」至 `contexts/memory/FRICTION_LOG.md`，支持每周 10 分钟复盘
 - [Workflow Watchdog](./workflow_watchdog.md) — 阶段预算、超时留证与有界恢复；原生后台任务遵守自动完成与 no-poll 约束，不用定时巡检绕过。触发词："watchdog"、"workflow 卡住"、"等待预算"
-- [深度调研工作流](./workflow_deep_research_survey.md) ✅ — 基于多 Agent 并行检索与交叉验证的深度信息采集流程（Phase 1-3）
+- [可续跑的可靠调研](./workflow_reliable_research.md) ✅ — 一般专题调研默认入口（如「调研 XXX 的实现方案」）。OpenCode 项目命令 `/research`（Balanced）、`/research-simple`、`/research-critical`。先确定必答问题和证据标准，再采集证据。
+- [深度调研工作流](./workflow_deep_research_survey.md) ✅ — 信源分级、交叉验证和明确指定的多 Agent 并行调研（Phase 1-3）。
 - [公开 Consensus Net Income 审计工作流](./workflow_public_consensus_net_income_audit.md) — 通过 MarketScreener 等公开金融站点核验一组股票的 FY/CY consensus net income。触发词："consensus net income"、"MarketScreener 审计"、"FY2026E 净利润共识"
 - [科研论文调研与写作工作流](./workflow_research_paper_survey_writing.md) — 把科研论文重构为面向技术从业者的深度解读文章。触发词："分析这篇论文"、"写论文解读"、"paper analysis"
 - [外部写作工作流](./workflow_external_writing.md) → 已迁移到 [grapeot/writing-skill](https://github.com/grapeot/writing-skill/blob/master/skills/workflow_external_writing.md) — 对外深度技术分析文章写作流程；包含双生成单审查、分离冷读验收与终端冷读一票放行

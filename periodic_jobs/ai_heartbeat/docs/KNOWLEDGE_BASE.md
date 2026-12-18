@@ -16,7 +16,7 @@
 
 ### 2.1 扫描方法论 (Scan Methodology)
 - **降低依赖 Git**: 本项目根目录的git不包括所有文件，内部包含大量嵌套的独立 Git 仓库。基于 Git 的全局 Diff 往往无法覆盖所有子模块且逻辑碎片化。但是具体的子模块在确定理解git结构的前提下也可以使用git。
-- **推荐工具**: 优先使用系统级的 `find`, `ls` 工具进行扫描。例如：`find . -name "*.md" -type f -mtime -1`。
+- **扫描范围**: 先查 `rules/WORKSPACE.md`，仅在相关目录内查找近期变动；禁止全盘扫描工作区根目录。
 
 ### 2.2 Blog 内容识别
 - **路径**: `contexts/blog/content/`
@@ -25,7 +25,7 @@
 
 ### 2.3 路径白名单与黑名单
 - **忽略**: `contexts/daily_records/` (机械重复性数据)。
-- **包含**: `contexts/life_record/` 及其子目录下的 `.csv` 文件。
+- **禁止访问**: `contexts/life_record/` 及其所有子目录和文件，不列目录、不读取内容，也不从其他来源提取其内容。
 
 ## 3. 记忆系统分级规范 (Memory Tiering System)
 

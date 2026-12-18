@@ -142,3 +142,33 @@
 - **试了什么**: 从 Python subprocess 调用 `opencode.cmd api get`，消息列表路径带 `?type=assistant&limit=100`。
 - **报了什么错**: 进程退出码 1，Python 报 `CalledProcessError`。
 - **最终怎么绕过去的**: 仅传 `?limit=100`，在本地按 `type` 过滤，成功取得会话统计。
+
+### 2026-12-16 | OpenCode models CLI | [open]
+- **触发类型**: 参数报错
+- **试了什么**: 运行 `opencode models azs` 查询模型。
+- **报了什么错**: Unexpected positional argument: azs。
+- **最终怎么绕过去的**: 运行 `opencode models`，再在本地筛选模型名称。
+
+### 2026-12-16 | Windows 计划任务启动 pwsh | [open]
+- **触发类型**: 脚本参数报错
+- **试了什么**: 计划任务用程序名 `pwsh.exe` 启动 heartbeat server。
+- **报了什么错**: LastTaskResult 2147942402（找不到指定文件）。
+- **最终怎么绕过去的**: 在任务动作中使用 `Get-Command pwsh` 返回的 PowerShell 绝对路径；随后服务认证成功。
+
+### 2026-12-16 | ai_heartbeat reflector | [resolved]
+- **触发类型**: 参数类型报错
+- **试了什么**: 运行 `scheduled.py reflector` 解析模型返回的候选。
+- **报了什么错**: 列表字段没有 `split()` 方法。
+- **最终怎么绕过去的**: 规范化字符串和字符串列表，验证非法值处理，重跑成功生成三条待批阅候选。
+
+### 2026-12-17 | OpenCode v2.5.1 / AZS DeepSeek 1214 档位复测 | [open]
+- **触发类型**: 配置与实测不符、档位解析报错
+- **试了什么**: 对照项目目录、AZS `/models` 和流式生成，在临时目录用 `--standalone` 和 `OPENCODE_CONFIG_CONTENT` 验证 1214。
+- **报了什么错**: 项目 `reasoning.supported: false` 时默认仍有推理事件，但无档位。临时设置 `supported: true`、`toggle: true` 和 `effort: ["low","medium","high","max"]` 后，`#none` 报 `Variant unavailable`。GLM-5.4 的网关声明也与实际推理输出不符。
+- **最终怎么绕过去的**: 保留 `supported: true` 和 `effort`，另在模型级 `variants` 显式加 `{"id":"none","body":{"reasoning_effort":"none"}}`。隔离实测 `#none` 推理 token 为 0，`#high`、`#max` 均有推理事件。1214 直连默认与 high 均通过两轮工具往返。此次仅检查，项目配置未改。
+
+### 2026-12-17 | AZS 图像输入与短答预算 | [open]
+- **触发类型**: 网关目录与实际行为不符
+- **试了什么**: 对声明 `supportVision` 的三条路由直传测试表格，另外对全部 11 条路由测试 Tcl 输出推演。
+- **报了什么错**: GLM-5.2 的 PNG、JPEG 请求都返回 400，其中 JPEG 报 1210，仅接受 text。Tcl 短答案在 `max_tokens=2800` 下出现截断或超时。
+- **最终怎么绕过去的**: Kimi K3 与 Qwen4-Max 直连均能读出表格，当前 OpenCode 仅 Kimi K3 配置图像输入。提高输出预算及超时时间复测，Tcl 以本地解释器输出为准。

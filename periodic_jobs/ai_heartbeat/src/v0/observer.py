@@ -32,9 +32,9 @@ PROMPT_TEMPLATE = """
 【任务内容】：
 1. **获取 Context**：请阅读上述 SOP 以及其中引用的 L3 约束文件。
 2. **幂等性检查**：读取 OBSERVATIONS.md，若已有 `Date: {target_date}` 则跳过后续步骤。
-3. **扫描与过滤**：自主扫描工作区根目录（{root_dir}）下的变动。
+3. **扫描与过滤**：先查 rules/WORKSPACE.md，仅在相关目录内检查变动，禁止全盘扫描工作区根目录。绝不访问 contexts/life_record/ 及其子目录和文件。
 4. **写入记忆**：将针对 {target_date} 的 🔴 🟡 🟢 观测结果直接写入或追加到 `{observations_path}`。**鼓励使用命令行 append**（如 `echo "..." >> OBSERVATIONS.md` 或 `tee -a`），避免对大文件做全文编辑。
-5. **范围约束**：**仅执行 L1 Observer 任务**。不要执行 SOP 中提到的 L2 Reflector 任务（即不要修改 `rules/` 下的任何文件，不要进行规则晋升或垃圾回收）。不要读取 `.env`、密钥或任何凭证文件。
+5. **范围约束**：**仅执行 L1 Observer 任务**。不要执行 SOP 中提到的 L2 Reflector 任务（即不要修改 `rules/` 下的任何文件，不要进行规则晋升或垃圾回收）。不要访问 contexts/life_record/ 或读取 `.env`、密钥或任何凭证文件。
 6. **格式规范**：
    - 日期 Header 必须严格使用 `Date: YYYY-MM-DD` 格式（Date 首字母大写，冒号后空格，日期为 ISO 格式）。
    - 在结果文件中提到任何文件或目录时，**必须使用相对于根目录的完整路径**（例如：`rules/skills/workflow_deep_research_survey.md`），不要只写文件名。

@@ -56,3 +56,15 @@ Date: 2026-12-12
 🟡 Medium: [规则演进/EDA·补记] 补记 12-11 观测窗口（23:55 写入）之后的遗漏：新增 `rules/skills/bestpractice_eda_offline_analysis.md`（85 行闭源 EDA 离线分析规范：`.pda` 手册检索、五类证据分层、ActiveTcl/Mock 验证、领域不变量优先与缺陷编号），并已在 `rules/skills/INDEX.md` 注册触发词。
 🟢 Low: [维护/摩擦日志] `contexts/memory/FRICTION_LOG.md` 在本次观测窗口内一度被误清空，随后从 git HEAD 恢复（9 条历史条目保留），并追加 2 条当次踩坑记录（OpenCode V1→V2 路由、server 随机密码导致 401）。
 🟢 Low: [配置/环境] 根 `.env.example` 的 OpenCode 段从 `OPENCODE_API_URL` 更新为 V2 三件套（`OPENCODE_BASE_URL=http://127.0.0.1:4096`、`OPENCODE_USERNAME`、`OPENCODE_PASSWORD`）。
+
+Date: 2026-12-16
+🔴 High: 审阅独立性取决于审阅者实际读到的内容而非会话标签——新建子会话能隔离聊天历史，但仍收得到项目指令、隔不开工作区资料；同一模型另开上下文可作独立初审，换模型却沿用原对话不算独立（contexts/survey_sessions/opencode_review_survey_20261216.md）
+🔴 High: 找到正确出处与给出可靠工程建议是两项不同能力——DeepSeek 组 40 题引文全部复核有效，却把常规修复流程推广到变体（会导致错误断电），排程代码运行成功但算错物理模型；证据有效不等于结论可用（contexts/survey_sessions/mbist_model_benchmark_20261216.md）
+🟡 Medium: MBIST 采集 benchmark 首轮四模型对照完成：四组均一次找齐 40 题有效原文，严格锚点差异经复核都可接受；同类采集任务建议先试 Sol Medium，已有 Astra High 可直接用，Sol High 未显额外收益，本次未改生产路由（contexts/survey_sessions/mbist_model_benchmark_20261216.md）
+🟡 Medium: benchmark 复跑机制固化：同题重测需固定题本、原件与计时口径，对四个模型各开独立 research-collector 并发同题，收齐后离线评分并另取服务端会话元数据核对实际模型，缺报价不得写成免费（adhoc_jobs/mbist_benchmark/HANDOFF.md、adhoc_jobs/mbist_benchmark/task.md）；adhoc_jobs/mbist_benchmark/score.py 与 adhoc_jobs/mbist_benchmark/summary.py 有变动
+🟡 Medium: Balanced 调研流程与可靠调研工作流定稿——规划者先定义什么证据能改变建议、采集者先查关键题确认方向再并行、R1 独立全面审阅另开上下文且只读原件、有实质修订才进 R2；OpenCode 使用指南同步整理，提示本项目三条调研命令均指定 Build 且 subagent:false，想留在 Plan 讨论须发普通消息（contexts/survey_sessions/balanced_research_flow_20261216.md、rules/skills/workflow_reliable_research.md、contexts/survey_sessions/opencode_usage_survey_20261215.md）
+🟢 Low: ai_heartbeat 三个 v0 模块有变动（periodic_jobs/ai_heartbeat/src/v0/scheduled.py、periodic_jobs/ai_heartbeat/src/v0/reflector.py、periodic_jobs/ai_heartbeat/src/v0/observer.py）；其知识库 SOP 明确记忆交通灯分级与"克服上下文腐烂"的元目标（periodic_jobs/ai_heartbeat/docs/KNOWLEDGE_BASE.md）；沟通指南、目录路由与 Skills 索引有更新（rules/COMMUNICATION.md、rules/WORKSPACE.md、rules/skills/INDEX.md）
+
+Date: 2026-12-17
+
+🟡 Medium: [DFT/STIL] 删减 STIL 输出的脚本示例：通过 needports 和 -existing_used_ports 指定端口，scan 输出加 -end 50000；具体语义待工具版本验证。详见 contexts/thought_review/stil_reduction_method.md。

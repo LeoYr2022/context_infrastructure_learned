@@ -41,37 +41,5 @@
       "mode": "subagent",
       "description": "仅用于可靠调研的独立审阅。用新上下文回查原件、反例和证据缺口，只交付审阅意见。"
     }
-  },
-  "providers": {
-    "azs": {
-      "models": {
-        "deepseek-v4.1-flash-1017": {
-          "name": "DeepSeek V4.1 Flash 1017",
-          "modelID": "aliyun-bailian/deepseek-v4.1-flash-1017"
-        },
-        "deepseek-v4.1-flash-1214": {
-          "name": "DeepSeek V4.1 Flash 1214",
-          "modelID": "aliyun-bailian/deepseek-v4.1-flash-1214",
-          "capabilities": {
-            "tools": true,
-            "input": ["text"],
-            "output": ["text"],
-            "reasoning": { "supported": false }
-          },
-          "limit": { "context": 1024000, "output": 384000 }
-        },
-        "glm-5.4": {
-          "name": "GLM-5.4",
-          "modelID": "aliyun-bailian/ZHIPU/GLM-5.4",
-          "capabilities": {
-            "tools": true,
-            "input": ["text"],
-            "output": ["text"],
-            "reasoning": { "supported": false }
-          },
-          "limit": { "context": 1024000, "output": 128000 }
-        }
-      }
-    }
   }
 }

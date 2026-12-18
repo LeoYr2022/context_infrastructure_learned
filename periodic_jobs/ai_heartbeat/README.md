@@ -1,10 +1,12 @@
 # ai_heartbeat 启动指南（Windows）
 
-`ai_heartbeat` 是一个两层记忆任务：`observer.py` 每天扫工作区变动写入
-`contexts/memory/OBSERVATIONS.md`，`reflector.py` 每周从观测里提炼规则候选
+当前 Windows 计划任务使用 `src/v0/scheduled.py`：每日 observer 将观察写入
+`contexts/memory/OBSERVATIONS.md`，每周 reflector 从观测里提炼规则候选
 写入 `contexts/memory/RULE_CANDIDATES.md`（只有人工勾选后才 `--apply` 合入 `rules/`）。
 
-脚本通过 OpenCode V2 server 的 HTTP API 运行一个 agent 会话，所以启动顺序是：
+定时任务只通过本机 OpenCode V2 的 `/api/experimental/generate/text` 生成文本，模型没有文件或命令工具。Python 只扫描 `SOURCES` 列出的目录，排除 `contexts/life_record/`、日常流水、隐藏目录和链接。每日选取近 24 小时最多 60 个变动文件，发送 Markdown 开头摘要、其他支持类型的路径，合计最多 24000 字符。每周只发送过滤后的观察和已有候选。不要把私人资料复制到这些输入中。
+
+启动顺序是：
 **server 常驻 → observer/reflector 手动或定时触发**。
 
 ## 1. 一次性准备
@@ -24,7 +26,7 @@ Copy-Item periodic_jobs\ai_heartbeat\.env.example periodic_jobs\ai_heartbeat\.en
 OPENCODE_BASE_URL=http://127.0.0.1:4096
 OPENCODE_USERNAME=opencode
 OPENCODE_PASSWORD=<与 server 的 OPENCODE_SERVER_PASSWORD 一致>
-HEARTBEAT_MODEL=azs/kimi-k3
+HEARTBEAT_MODEL=openai/gpt-6.3-astra
 ```
 
 ## 2. 启动 OpenCode server
@@ -42,10 +44,10 @@ server 每次启动都会随机生成密码，客户端会对不上；设置了�
 
 ```powershell
 # 每日观测
-.venv\Scripts\python periodic_jobs\ai_heartbeat\src\v0\observer.py
+.venv\Scripts\python periodic_jobs\ai_heartbeat\src\v0\scheduled.py observer
 
 # 每周反思：只写候选，不动 rules/
-.venv\Scripts\python periodic_jobs\ai_heartbeat\src\v0\reflector.py
+.venv\Scripts\python periodic_jobs\ai_heartbeat\src\v0\scheduled.py reflector
 
 # 人工勾选 RULE_CANDIDATES.md 里的「- [x] 批准」后再合入
 .venv\Scripts\python periodic_jobs\ai_heartbeat\src\v0\reflector.py --apply
@@ -53,16 +55,13 @@ server 每次启动都会随机生成密码，客户端会对不上；设置了�
 
 observer 自带幂等检查：当天 `Date: YYYY-MM-DD` 已存在就跳过。
 
-## 4. 注册 Windows 定时任务
+## 4. Windows 定时任务
+
+当前用户登录时 `ai_heartbeat_server` 启动，执行时间上限设为无限。每日 08:00 和周日 09:00 分别运行上述两个 `scheduled.py` 命令，工作目录为仓库根目录，程序使用绝对路径。错过可补跑，失败后间隔 10 分钟重试两次。原 `observer.py`、`reflector.py` 使用自主 Agent，不能替代定时入口。
 
 ```powershell
-# 每日 08:00 跑 observer
-schtasks /Create /TN "ai_heartbeat_observer" /SC DAILY /ST 08:00 /RL HIGHEST ^
-  /TR "D:\context_infrastructure_learned\.venv\Scripts\python.exe D:\context_infrastructure_learned\periodic_jobs\ai_heartbeat\src\v0\observer.py"
-
-# 每周日 09:00 跑 reflector（提议阶段）
-schtasks /Create /TN "ai_heartbeat_reflector" /SC WEEKLY /D SUN /ST 09:00 /RL HIGHEST ^
-  /TR "D:\context_infrastructure_learned\.venv\Scripts\python.exe D:\context_infrastructure_learned\periodic_jobs\ai_heartbeat\src\v0\reflector.py"
+Get-ScheduledTask ai_heartbeat* | Get-ScheduledTaskInfo |
+  Select-Object TaskName,LastRunTime,LastTaskResult,NextRunTime
 ```
 
 定时任务本身不会拉起 server。要么把 `start_server.ps1` 也注册成开机/登录任务，
